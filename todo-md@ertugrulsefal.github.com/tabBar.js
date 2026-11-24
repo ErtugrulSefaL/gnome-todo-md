@@ -7,7 +7,7 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Storage from './storage.js';
 
 export class TabBar {
-    constructor({onNewCategory}) {
+    constructor({onNewCategory, onViews}) {
         this.bar = new St.BoxLayout({style_class: 'todo-tab-bar'});
         this.bar.set_x_expand(true);
         this.bar.set_reactive(true); // receive scroll events
@@ -47,6 +47,7 @@ export class TabBar {
         this.newCategoryButton = new St.Button({
             style_class: 'todo-icon-button button',
             accessible_name: 'New category',
+            can_focus: true,
             child: new St.Icon({
                 icon_name: 'list-add-symbolic',
                 style_class: 'system-status-icon',
@@ -57,8 +58,17 @@ export class TabBar {
         this.newCategoryButton.connect('clicked', () => {
             onNewCategory();
         });
+        this.viewsButton = new St.Button({
+            label: 'Views',
+            accessible_name: 'Views',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'button todo-editor-button',
+        });
+        this.viewsButton.connect('clicked', onViews);
 
         this.bar.add_child(this.scroller);
+        this.bar.add_child(this.viewsButton);
         this.bar.add_child(this.newCategoryButton);
 
         // The whole strip is one drop target for a category drag: the slot is computed from the pointer in dragMotion,
@@ -76,54 +86,70 @@ export class TabBar {
 
     // Take the strip off the menu without destroying it; re-attached by `attach`.
     detach(menuBox) {
+        this._focusedTab = this.tabsBox.get_children().find(tab => tab.has_key_focus());
         menuBox.remove_child(this.bar);
     }
 
-    // Build the buttons for the current sections. `drag`, when given, carries `onBegin(name, index)` / `onEnd()` / `onDrop()`; only then does a category tab become draggable.
-    refill(sections, colors, activeCategory, onSelect, onActions, drag) {
-        this._drag = drag ?? null;
+    refill(sections, colors, activeCategory, onSelect, onActions, drag, views, activeViewId, onView) {
+        this._drag = drag;
+        const focus = this._focusedTab ?? this.tabsBox.get_children().find(tab => tab.has_key_focus());
+        this._focusedTab = null;
+        const focusedView = focus?._todoViewId;
+        const focusedCategory = focus?._todoCategoryName;
+        const focusedAll = focus && focus === this._allButton;
         this.tabsBox.remove_all_children();
-        if (sections.length === 0) {
-            // No categories at all: the menu shows its empty state and the strip
-            // keeps only its '+'.
-            return;
-        }
-        if (sections.length > 1) {
-            const tabs = [{name: null, label: 'All'}]
-                .concat(sections.map(section => ({
-                    name: section.name, label: section.name})));
-            for (let i = 0; i < tabs.length; i++) {
-                const tab = tabs[i];
-                const button = this._makeButton(tab, colors, activeCategory);
-                if (tab.name !== null) {
-                    // The strip's index among CATEGORIES ('All' is not one).
-                    button._todoCategoryName = tab.name;
-                    button._todoCategoryIndex = i - 1;
-                }
-                button.connect('clicked', () => {
-                    onSelect(tab.name);
-                });
-                this._connectActions(button, tab.name, onActions);
-                if (tab.name !== null && this._drag !== null) {
-                    this._connectDrag(button, tab.name);
-                }
-                this.tabsBox.add_child(button);
+        this._allButton = null;
+        this._activeButton = null;
+        this.firstSavedTab = null;
+        if (sections.length > 1 || views.length > 0) {
+            this._allButton = this._addButton('All', 'All tasks',
+                activeViewId === null && activeCategory === null, () => onSelect(null));
+            if (focusedAll) {
+                this._allButton.grab_key_focus();
             }
-            return;
         }
-        // Single category: show it as a (checked) tab for visual balance.
-        const button = this._makeButton(
-            {name: sections[0].name, label: sections[0].name},
-            colors, activeCategory);
-        button.set_checked(true);
-        // Invariant: every category tab carries this identity.
-        button._todoCategoryName = sections[0].name;
-        button._todoCategoryIndex = 0;
-        this._connectActions(button, sections[0].name, onActions);
-        this.tabsBox.add_child(button);
+        for (const [index, {name}] of sections.entries()) {
+            const label = name || 'Unnamed category';
+            const checked = activeViewId === null && (activeCategory === name || !this._allButton);
+            const button = this._addButton(label, `Category: ${label}`, checked, () => onSelect(name));
+            button._todoCategoryName = name;
+            button._todoCategoryIndex = index;
+            button.set_style(Storage.categoryColorCss(name, colors));
+            this._connectActions(button, name, onActions);
+            if (sections.length > 1) {
+                this._connectDrag(button, name);
+            }
+            if (focusedCategory === name) {
+                button.grab_key_focus();
+            }
+        }
+        if (views.length > 0) {
+            this.tabsBox.add_child(new St.Widget({
+                style_class: 'todo-tab-group-separator',
+                reactive: false,
+                can_focus: false,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+        for (const {id, name} of views) {
+            const button = this._addButton(name, `View: ${name}`, activeViewId === id, () => onView(id));
+            button._todoViewId = id;
+            this.firstSavedTab ??= button;
+            if (focusedView === id) {
+                button.grab_key_focus();
+            }
+        }
     }
 
-    // Ring the '+' while the file has no categories: it is then the strip's only control
+    focusSelection() {
+        (this._activeButton ?? this.viewsButton).grab_key_focus();
+    }
+
+    hasAllTab() {
+        return this._allButton !== null;
+    }
+
+    // Ring the category button when the document has no categories.
     setEmptyState(on) {
         if (on) {
             this.newCategoryButton.add_style_class_name('todo-tab-add-hint');
@@ -157,23 +183,41 @@ export class TabBar {
         draggable.connect('drag-end', () => this._drag.onEnd());
     }
 
-    _makeButton(tab, colors, activeCategory) {
+    _addButton(label, accessibleName, checked, onSelect) {
         const button = new St.Button({
             style_class: 'todo-tab button',
+            accessible_name: accessibleName,
+            can_focus: true,
             toggle_mode: true,
             // The rail reserves the scrollbar's height, so the strip can end up
             // taller than the tabs; keep them centred instead of stretched.
             y_align: Clutter.ActorAlign.CENTER,
         });
-        const tabLabel = new St.Label({text: tab.label});
-        button.set_child(tabLabel);
+        const tabLabel = new St.Label({text: label});
         tabLabel.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
-        // Tabs carry the category colour too; the content header is filtered
-        // away when a tab is inactive.
-        if (tab.name && colors[tab.name]) {
-            button.set_style(Storage.categoryColorCss(tab.name, colors));
+        button.set_child(tabLabel);
+        button.set_checked(checked);
+        if (checked) {
+            this._activeButton = button;
         }
-        button.set_checked(activeCategory === tab.name);
+        button.connect('clicked', onSelect);
+        this.tabsBox.add_child(button);
+        button.connect('key-focus-in', () => this._scrollTabToFocus(button));
+        button.connect('notify::allocation', () => this._scrollTabToFocus(button));
         return button;
+    }
+
+    _scrollTabToFocus(tab) {
+        if (!tab.has_key_focus() || !tab.has_allocation()) {
+            return;
+        }
+        const adjustment = this.scroller.hadjustment;
+        const left = this.tabsBox.get_allocation_box().x1 + tab.get_allocation_box().x1;
+        const width = tab.get_width();
+        if (left < adjustment.value || width > adjustment.page_size) {
+            adjustment.value = left;
+        } else if (left + width > adjustment.value + adjustment.page_size) {
+            adjustment.value = left + width - adjustment.page_size;
+        }
     }
 }

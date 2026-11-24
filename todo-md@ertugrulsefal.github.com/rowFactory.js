@@ -106,7 +106,7 @@ export class RowFactory {
 
     // The drag handle is an St.Button: it consumes press/release, so a click on
     // it never reaches the row's activate.
-    makeTaskRow(task, categoryName, colors, snapshot) {
+    makeTaskRow(task, categoryName, colors, snapshot, inSavedView = false) {
         const index = task.index;
         const row = new PopupMenu.PopupBaseMenuItem();
         // The Shell hands back actors during a drag, so the row carries its identity.
@@ -118,7 +118,8 @@ export class RowFactory {
             ['notify', getTaskReminderSummary(task.raw)],
             ['repeat', getTaskRepeatSummary(task.raw)],
         ].filter(([, text]) => text !== null);
-        const firstLine = this.makeTagLines(row, details, task, snapshot);
+        const categoryHint = inSavedView ? `Category: ${categoryName || 'Unnamed category'}` : '';
+        const firstLine = this.makeTagLines(row, details, task, snapshot, categoryHint);
         const label = new St.Label({
             text: task.text,
             style_class: task.done ? 'todo-text todo-done' : 'todo-text',
@@ -161,25 +162,6 @@ export class RowFactory {
             label.opacity = 153;
         }
 
-        // Adwaita's grip icon: Yaru's drag-handle-symbolic does not exist there.
-        const handle = new St.Button({
-            style_class: 'todo-icon-button todo-drag-handle button',
-            // Icon-only: without a name a screen reader announces just "button".
-            accessible_name: 'Reorder task',
-            child: new St.Icon({
-                icon_name: 'list-drag-handle-symbolic',
-                style_class: 'system-status-icon',
-            }),
-        });
-        // The Shell asks the handle's delegate for the drag actor.
-        handle._delegate = {
-            getDragActor: () => new Clutter.Clone({source: row}),
-            getDragActorSource: () => row,
-        };
-        const draggable = DND.makeDraggable(handle);
-        draggable.connect('drag-begin', () => this._onDragBegin(index, categoryName, snapshot));
-        draggable.connect('drag-end', () => this._onDragEnd());
-
         const delBtn = new St.Button({
             style_class: 'todo-icon-button button',
             accessible_name: 'Delete task',
@@ -209,16 +191,38 @@ export class RowFactory {
         label.set_x_align(Clutter.ActorAlign.START);
         editBtn.set_x_align(Clutter.ActorAlign.END);
         delBtn.set_x_align(Clutter.ActorAlign.END);
-        handle.set_x_align(Clutter.ActorAlign.END);
 
         firstLine.add_child(label);
         firstLine.add_child(editBtn);
         firstLine.add_child(delBtn);
-        firstLine.add_child(handle);
+        if (!inSavedView) {
+            this._enableReorder(row, firstLine, index, categoryName, snapshot);
+        }
 
         row.connect('activate', () => {
             this._onToggle(index, snapshot);
         });
+        return row;
+    }
+
+    _enableReorder(row, firstLine, index, categoryName, snapshot) {
+        const handle = new St.Button({
+            style_class: 'todo-icon-button todo-drag-handle button',
+            accessible_name: 'Reorder task',
+            x_align: Clutter.ActorAlign.END,
+            child: new St.Icon({
+                icon_name: 'list-drag-handle-symbolic',
+                style_class: 'system-status-icon',
+            }),
+        });
+        handle._delegate = {
+            getDragActor: () => new Clutter.Clone({source: row}),
+            getDragActorSource: () => row,
+        };
+        const draggable = DND.makeDraggable(handle);
+        draggable.connect('drag-begin', () => this._onDragBegin(index, categoryName, snapshot));
+        draggable.connect('drag-end', () => this._onDragEnd());
+        firstLine.add_child(handle);
 
         // true lets the Shell finish the drag (destroy the drag actor, pop the
         // modal grab, emit drag-end); false snaps the row back.
@@ -237,10 +241,9 @@ export class RowFactory {
                 symbol === Clutter.KEY_Up ? 'up' : 'down', snapshot);
             return Clutter.EVENT_STOP;
         });
-        return row;
     }
 
-    makeTagLines(row, details, task, snapshot) {
+    makeTagLines(row, details, task, snapshot, categoryHint) {
         const lines = new St.BoxLayout({x_expand: true});
         setVerticalOrientation(lines, Clutter.Orientation.VERTICAL);
         const firstLine = new St.BoxLayout({style_class: 'todo-task-first-line'});
@@ -270,6 +273,9 @@ export class RowFactory {
         lines.add_child(secondLine);
         for (const button of buttons.slice(1)) {
             lines.add_child(button);
+        }
+        if (categoryHint) {
+            lines.add_child(this.makeEditorLabel(categoryHint, 'todo-view-row-category'));
         }
         buttons.splice(firstTag ? 1 : 0, 0, star);
         // St skips the children of a widget that is itself focusable.
@@ -303,7 +309,9 @@ export class RowFactory {
             });
         }
         row.add_child(lines);
-        row.get_accessible().set_description(details.map(([, text]) => text).join('. '));
+        row.get_accessible().set_description([
+            ...details.map(([, text]) => text), categoryHint,
+        ].filter(Boolean).join('. '));
         return firstLine;
     }
 

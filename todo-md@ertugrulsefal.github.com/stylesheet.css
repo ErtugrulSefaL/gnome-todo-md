@@ -66,6 +66,32 @@
     font-size: 0.9em;
 }
 
+.todo-view-panel {
+    spacing: 6px;
+    padding: 6px 8px;
+}
+
+.todo-view-options {
+    spacing: 4px;
+    padding: 0 12px;
+}
+
+.todo-tab-group-separator {
+    width: 1px;
+    height: 1em;
+    background-color: rgba(128, 128, 128, 0.55);
+}
+
+.todo-view-row-category {
+    font-size: 0.9em;
+    margin-left: 32px;
+}
+
+.todo-view-row-category:rtl {
+    margin-left: 0;
+    margin-right: 32px;
+}
+
 .todo-check {
     min-width: 16px;
     max-width: 16px;

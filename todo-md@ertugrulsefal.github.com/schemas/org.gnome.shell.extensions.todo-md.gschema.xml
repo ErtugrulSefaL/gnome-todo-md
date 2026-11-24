@@ -24,6 +24,14 @@
         Maps a category name to a CSS color string (for example '#e01b24').
       </description>
     </key>
+    <key name="saved-views" type="a(ssassssbs)">
+      <default>[]</default>
+      <summary>Saved task views</summary>
+      <description>
+        Ordered list of view IDs, names, category selections, repeat filters,
+        star filters, completion filters, star priorities, and sort orders.
+      </description>
+    </key>
     <key name="menu-width" type="i">
       <default>500</default>
       <summary>Fixed menu content width</summary>

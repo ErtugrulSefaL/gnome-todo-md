@@ -104,7 +104,8 @@ export class DragDrop {
     onCategoryDrop() {
         const drag = this._ext._dragging;
         if (!drag || drag.kind !== 'category'
-            || drag.blocked !== null || drag.toIndex < 0) {
+            || drag.blocked !== null || drag.toIndex < 0
+            || this.categorySlotAt(this._ext._dragX, this._ext._dragY) === null) {
             return false;
         }
         const parsed = this._ext._file.read();
@@ -147,6 +148,7 @@ export class DragDrop {
         const drag = this._ext._dragging;
         drag.toIndex = -1;
         this._ext._dragX = event.x;
+        this._ext._dragY = event.y;
         const slot = this.categorySlotAt(event.x, event.y);
         if (slot === null) {
             this.hideTabDrop();
@@ -185,11 +187,18 @@ export class DragDrop {
         if (tabs.length === 0) {
             return null;
         }
-        const scroller = this._ext._tabBar.scroller;
+        const {scroller, firstSavedTab} = this._ext._tabBar;
         const [sx, sy] = scroller.get_transformed_position();
         if (x < sx || x > sx + scroller.get_width()
             || y < sy || y > sy + scroller.get_height()) {
             return null;
+        }
+        if (firstSavedTab) {
+            const [viewX] = firstSavedTab.get_transformed_position();
+            const [lastCategoryX] = tabs[tabs.length - 1].get_transformed_position();
+            if (viewX > lastCategoryX ? x >= viewX : x <= viewX + firstSavedTab.get_width()) {
+                return null;
+            }
         }
         let slot = 0;
         for (const tab of tabs) {
@@ -262,6 +271,7 @@ export class DragDrop {
     // than the menu is scrolled from here while the pointer rests near an edge.
     startAutoScroll() {
         this._ext._dragX = null;
+        this._ext._dragY = null;
         this._ext._autoscrollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
             this.autoScrollStep();
             return GLib.SOURCE_CONTINUE;
@@ -274,6 +284,7 @@ export class DragDrop {
             this._ext._autoscrollId = 0;
         }
         this._ext._dragX = null;
+        this._ext._dragY = null;
     }
 
     autoScrollStep() {
@@ -296,9 +307,13 @@ export class DragDrop {
             delta = STEP;
         }
         if (delta !== 0) {
+            const previous = adjustment.value;
             adjustment.value = Math.max(adjustment.lower,
                 Math.min(adjustment.upper - adjustment.page_size,
                     adjustment.value + delta));
+            if (adjustment.value !== previous) {
+                this.onCategoryDragMotion({x: this._ext._dragX, y: this._ext._dragY});
+            }
         }
     }
 

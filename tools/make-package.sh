@@ -5,7 +5,8 @@
 #   extension.js metadata.json prefs.js storage.js tabBar.js rowFactory.js
 #   fileSync.js taskActions.js categoryPanel.js dragDrop.js menuView.js
 #   compat.js repeat.js repeatEditor.js reminders.js reminderEditor.js
-#   notificationScheduler.js stylesheet.css schemas/<id>.gschema.xml LICENSE
+#   notificationScheduler.js savedViews.js savedViewPanel.js stylesheet.css
+#   schemas/<id>.gschema.xml LICENSE
 # README.md / CHANGELOG.md / tests/ / docs/ / *.compiled are never packaged.
 #
 # Usage:  bash tools/make-package.sh
@@ -54,6 +55,8 @@ FILES=(
     "$EXT_DIR/reminders.js"
     "$EXT_DIR/reminderEditor.js"
     "$EXT_DIR/notificationScheduler.js"
+    "$EXT_DIR/savedViews.js"
+    "$EXT_DIR/savedViewPanel.js"
     "$EXT_DIR/stylesheet.css"
     "$SCHEMA_FILE"
     "LICENSE"
@@ -87,7 +90,7 @@ EXPECTED=$(printf '%s\n' \
     extension.js metadata.json prefs.js storage.js fileSync.js taskActions.js \
     categoryPanel.js dragDrop.js menuView.js tabBar.js rowFactory.js compat.js \
     repeat.js repeatEditor.js reminders.js reminderEditor.js notificationScheduler.js \
-    stylesheet.css "schemas/$(basename "$SCHEMA_FILE")" LICENSE | sort)
+    savedViews.js savedViewPanel.js stylesheet.css "schemas/$(basename "$SCHEMA_FILE")" LICENSE | sort)
 ACTUAL=$(unzip -Z1 "$OUT" | grep -v '/$' | sort)
 if [ "$EXPECTED" != "$ACTUAL" ]; then
     echo "ERROR: zip contents differ from the expected package list" >&2

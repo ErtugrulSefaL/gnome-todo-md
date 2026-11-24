@@ -166,6 +166,7 @@ export class CategoryPanel {
         this._ext._closeInteractions();
         this._ext._activeCategory = categoryName;
         this._ext._actionsCategory = categoryName;
+        this._ext._activeViewId = null;
         this._ext._menu.refreshTodoMenu();
     }
 

@@ -12,6 +12,8 @@ import {CategoryPanel} from './categoryPanel.js';
 import {DragDrop} from './dragDrop.js';
 import {MenuView} from './menuView.js';
 import {RowFactory} from './rowFactory.js';
+import {SavedViewPanel} from './savedViewPanel.js';
+import {SAVED_VIEWS_KEY} from './savedViews.js';
 import {NotificationScheduler} from './notificationScheduler.js';
 import {resolveTodoPath} from './storage.js';
 
@@ -29,6 +31,8 @@ export default class TodoExtension extends Extension {
         this._panel = new CategoryPanel(this);
         this._dnd = new DragDrop(this);
         this._menu = new MenuView(this);
+        this._savedViewPanel = new SavedViewPanel(this);
+        this._activeViewId = null;
         // Single-interaction invariant; the instance survives disable/enable.
         this._closeInteractions();
         // Live-rewire: when the configured path changes, watch the new file.
@@ -49,6 +53,8 @@ export default class TodoExtension extends Extension {
             () => {
                 this._menu.refreshTodoMenu();
             });
+        this._viewsSignal = this._settings.connect(`changed::${SAVED_VIEWS_KEY}`,
+            () => this._menu.refreshTodoMenu());
         // The inline max-height/min-width follow the setting.
         this._heightSignal = this._settings.connect('changed::max-menu-height',
             () => {
@@ -205,6 +211,11 @@ export default class TodoExtension extends Extension {
             this._settings.disconnect(this._widthSignal);
             this._widthSignal = null;
         }
+        this._settings.disconnect(this._viewsSignal);
+        this._viewsSignal = null;
+        this._savedViewPanel.close();
+        this._savedViewPanel = null;
+        this._activeViewId = null;
         // St.Settings is a shell singleton; our handler must go with us.
         if (this._colorSchemeSignal) {
             St.Settings.get().disconnect(this._colorSchemeSignal);
@@ -274,7 +285,7 @@ export default class TodoExtension extends Extension {
                 return;
             }
             this._refreshNotifications(snapshot, path);
-            if (closeInteractions) {
+            if (closeInteractions && !this._savedViewPanel.actor) {
                 this._closeInteractions();
             }
             this._menu.refreshTodoMenu();
@@ -299,6 +310,7 @@ export default class TodoExtension extends Extension {
         this._actionsCategory = null;
         this._editingTag = null;
         this._panel.hide();
+        this._savedViewPanel.close();
     }
 
 }

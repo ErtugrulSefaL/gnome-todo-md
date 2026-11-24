@@ -9,6 +9,7 @@ import * as Storage from './storage.js';
 import {TabBar} from './tabBar.js';
 import {popupArgs, setVerticalOrientation} from './compat.js';
 import {capWidth} from './rowFactory.js';
+import {readSavedViews, renameSavedViewCategory, selectSavedViewTasks} from './savedViews.js';
 
 // Match the Shell's fixed 250 ms submenu reveal so the fade does not outlive it.
 const PANEL_FADE_MS = 250;
@@ -20,8 +21,9 @@ export class MenuView {
     }
 
     toggleNewCategoryEntry() {
-        this._ext._tasks.cancelEditing();
-        this._ext._addingNewCategory = !this._ext._addingNewCategory;
+        const opening = !this._ext._addingNewCategory;
+        this._ext._closeInteractions();
+        this._ext._addingNewCategory = opening;
         this.refreshTodoMenu();
     }
 
@@ -64,7 +66,7 @@ export class MenuView {
     }
 
     // Shown while the async read runs: the Shell will not open an empty menu.
-    makePlaceholderRow() {
+    makePlaceholderRow(text = 'Loading…') {
         const row = new PopupMenu.PopupBaseMenuItem({
             activate: false,
             can_focus: false,
@@ -72,7 +74,7 @@ export class MenuView {
             style_class: 'todo-empty-row',
         });
         row.add_child(new St.Label({
-            text: 'Loading…',
+            text,
             style_class: 'todo-empty-title',
             x_align: Clutter.ActorAlign.CENTER,
         }));
@@ -103,6 +105,8 @@ export class MenuView {
                 }
                 // changed::category-colors fires synchronously; write the file first.
                 this._ext._addingNewCategory = false;
+                this._ext._activeViewId = null;
+                this._ext._activeCategory = name;
 
                 const existingCount =
                     Storage.parseDocument(parsed.raw).categories.length;
@@ -112,7 +116,6 @@ export class MenuView {
                 this._ext._settings.set_value('category-colors',
                     GLib.Variant.new('a{ss}', colors));
 
-                this._ext._activeCategory = name;
                 this.refreshTodoMenu();
                 return Clutter.EVENT_STOP;
             }
@@ -143,8 +146,7 @@ export class MenuView {
                 // Rejected name: keep the entry open with the typed text.
                 return Clutter.EVENT_STOP;
             }
-            if (!this._ext._file.commit(updated)) {
-                // A failed write changes nothing; keep the text.
+            if (this._ext._file.commitDraft(updated, parsed) !== 'saved') {
                 return Clutter.EVENT_STOP;
             }
             this._ext._closeInteractions();
@@ -161,6 +163,7 @@ export class MenuView {
                 this._ext._settings.set_value('category-colors',
                     GLib.Variant.new('a{ss}', moved));
             }
+            renameSavedViewCategory(this._ext._settings, categoryName, name);
             this.refreshTodoMenu();
             return Clutter.EVENT_STOP;
         });
@@ -168,14 +171,56 @@ export class MenuView {
         return {row, entry};
     }
 
-    switchTo(categoryName) {
-        this._ext._tasks.cancelEditing();
+    switchTo(categoryName, focusAll = false) {
+        this._ext._closeInteractions();
         this._ext._activeCategory = categoryName;
+        this._ext._activeViewId = null;
         // Scroll position is not reset: the persistent wrapper keeps it.
         this.refreshTodoMenu();
+        if (focusAll && !this._ext._tabBar.hasAllTab()) {
+            this._ext._tabBar.viewsButton.grab_key_focus();
+        } else {
+            this._ext._tabBar.focusSelection();
+        }
+    }
+
+    switchToSavedView(id) {
+        this._ext._closeInteractions();
+        this._ext._activeCategory = null;
+        this._ext._activeViewId = id;
+        this.refreshTodoMenu();
+        this._ext._tabBar.focusSelection();
     }
 
     refreshTodoMenu() {
+        const todo = this._ext._file.read();
+        // The monitor compares against this so our own writes do not rebuild.
+        this._ext._file.noteShown();
+        const doc = Storage.parseDocument(todo.raw);
+        const sections = Storage.renderSections(doc);
+        const emptyDocument = Storage.hasNoCategories(doc);
+        const colors = this._ext._settings.get_value('category-colors').recursiveUnpack();
+        const colorsAreAuthoritative = todo.ok && !this._ext._file.pending;
+        const prunedColors = colorsAreAuthoritative
+            ? Storage.prunedColorsForDocument(colors, doc)
+            : colors;
+        // The successful write can refresh synchronously before the actors are detached.
+        if (colorsAreAuthoritative && prunedColors !== colors) {
+            this._ext._settings.set_value('category-colors',
+                GLib.Variant.new('a{ss}', prunedColors));
+        }
+
+        const views = readSavedViews(this._ext._settings);
+        const activeView = views.find(view => view.id === this._ext._activeViewId);
+        if (this._ext._activeViewId !== null && !activeView) {
+            this._ext._activeViewId = null;
+            this._ext._activeCategory = null;
+            if (!this._ext._savedViewPanel.actor) {
+                this._ext._closeInteractions();
+            }
+        }
+        const viewPanel = this._ext._savedViewPanel;
+        const keepPanelMapped = viewPanel.actor && this._ext._scrollWrapper?.get_parent();
         const menu = this._ext._indicator.menu;
         menu.removeAll();
         const menuWidth = this._ext._settings.get_int('menu-width');
@@ -193,7 +238,7 @@ export class MenuView {
                 `max-height: ${maxMenuHeight}px; min-width: ${menuWidth}px;`);
             this._ext._scrollWrapper.clip_to_allocation = true;
             this._ext._scrollWrapper.add_child(this._ext._contentSection.actor);
-        } else {
+        } else if (!keepPanelMapped) {
             // Detach before the rebuild so the tab bar stays the first row.
             menu.box.remove_child(this._ext._scrollWrapper);
         }
@@ -207,24 +252,6 @@ export class MenuView {
         // detach it here to re-add it under its header.
         if (this._ext._actions.actor.get_parent()) {
             this._ext._actions.actor.get_parent().remove_child(this._ext._actions.actor);
-        }
-
-        const todo = this._ext._file.read();
-        // The monitor compares against this so our own writes do not rebuild.
-        this._ext._file.noteShown();
-        const doc = Storage.parseDocument(todo.raw);
-        const sections = Storage.renderSections(doc);
-        const emptyDocument = Storage.hasNoCategories(doc);
-        const colors = this._ext._settings.get_value('category-colors')
-            .recursiveUnpack();
-        // A pending read is not a read: pruning the placeholder would wipe the map.
-        const colorsAreAuthoritative = todo.ok && !this._ext._file.pending;
-        const prunedColors = colorsAreAuthoritative
-            ? Storage.prunedColorsForDocument(colors, doc)
-            : colors;
-        if (colorsAreAuthoritative && prunedColors !== colors) {
-            this._ext._settings.set_value('category-colors',
-                GLib.Variant.new('a{ss}', prunedColors));
         }
 
         const ALL_TAB = null;
@@ -247,14 +274,17 @@ export class MenuView {
         if (!this._ext._tabBar) {
             this._ext._tabBar = new TabBar({
                 onNewCategory: () => this.toggleNewCategoryEntry(),
+                onViews: () => viewPanel.toggleActions(),
             });
-        } else {
+        } else if (!keepPanelMapped) {
             // Detach and clear the tab buttons; the strip (and hadjustment) survive.
             this._ext._tabBar.detach(menu.box);
         }
 
         // Re-attach as the first row (refill only, so the hadjustment survives).
-        this._ext._tabBar.attach(menu.box);
+        if (!keepPanelMapped) {
+            this._ext._tabBar.attach(menu.box);
+        }
         this._ext._tabBar.refill(emptyDocument ? [] : sections,
             prunedColors, this._ext._activeCategory,
             name => this.switchTo(name),
@@ -263,7 +293,7 @@ export class MenuView {
                 onBegin: (name, index) => this._ext._dnd.onCategoryDragBegin(name, index),
                 onEnd: () => this._ext._dnd.onDragEnd(),
                 onDrop: () => this._ext._dnd.onCategoryDrop(),
-            });
+            }, views, this._ext._activeViewId, id => this.switchToSavedView(id));
         this._ext._tabBar.setEmptyState(emptyDocument);
 
         if (this._ext._addingNewCategory) {
@@ -272,9 +302,24 @@ export class MenuView {
             newCategoryRow.entry.grab_key_focus();
         }
 
-        menu.box.add_child(this._ext._scrollWrapper);
+        if (!keepPanelMapped) {
+            menu.box.add_child(this._ext._scrollWrapper);
+        }
 
         const contentSection = this._ext._contentSection;
+        if (viewPanel.actor) {
+            const categories = colorsAreAuthoritative ? doc.categories.map(({name}) => name) : null;
+            viewPanel.show(contentSection, this._ext._scrollWrapper, categories, views);
+            return;
+        }
+
+        // A keyboard-move target takes the focus back; consumed here, never left set.
+        const focusTarget = this._ext._focusIndex;
+        this._ext._focusIndex = -1;
+        if (activeView) {
+            this._showSavedView(activeView, sections, prunedColors, todo, focusTarget);
+            return;
+        }
 
         const visibleSections = emptyDocument
             ? []
@@ -288,9 +333,6 @@ export class MenuView {
                 : this.makeEmptyStateRow());
         }
 
-        // A keyboard-move target takes the focus back; consumed here, never left set.
-        const focusTarget = this._ext._focusIndex;
-        this._ext._focusIndex = -1;
         let focusRow = null;
 
         for (const section of visibleSections) {
@@ -369,24 +411,8 @@ export class MenuView {
                 addRow.entry.grab_key_focus();
             }
 
-            const tasks = section.tasks;
-            for (const task of tasks) {
-                // Renders solely from _editingIndex, so two open editors cannot coexist.
-                if (task.index === this._ext._editingIndex) {
-                    const editRow = this._ext._editingTag
-                        ? this._ext._rowFactory.makeTagEditRow(task, todo, this._ext._editingTag)
-                        : this._ext._rowFactory.makeEditRow(task, todo);
-                    editRow.row.set_x_expand(true);
-                    contentSection.addMenuItem(editRow.row);
-                    // An actor that is not yet mapped cannot take key focus.
-                    editRow.entry.grab_key_focus();
-                    continue;
-                }
-
-                const taskRow = this._ext._rowFactory.makeTaskRow(task,
-                    section.name, prunedColors, todo);
-                taskRow.set_x_expand(true);
-                contentSection.addMenuItem(taskRow);
+            for (const task of section.tasks) {
+                const taskRow = this._addTaskRow(task, section.name, prunedColors, todo);
                 if (task.index === focusTarget) {
                     focusRow = taskRow;
                 }
@@ -396,5 +422,44 @@ export class MenuView {
         if (focusRow) {
             focusRow.grab_key_focus();
         }
+    }
+
+    _showSavedView(view, sections, colors, todo, focusTarget) {
+        const rows = selectSavedViewTasks(sections, view);
+        if (rows.length === 0) {
+            const row = this.makePlaceholderRow(this._ext._file.pending ? 'Loading…'
+                : (todo.ok ? 'No matching tasks' : 'Could not read tasks'));
+            this._ext._contentSection.addMenuItem(row);
+        }
+        let focusRow = null;
+        for (const {task, categoryName} of rows) {
+            const taskRow = this._addTaskRow(task, categoryName, colors, todo, true);
+            if (task.index === focusTarget) {
+                focusRow = taskRow;
+            }
+        }
+        if (focusRow) {
+            focusRow.grab_key_focus();
+        } else if (focusTarget !== -1) {
+            this._ext._tabBar.focusSelection();
+        }
+    }
+
+    _addTaskRow(task, categoryName, colors, todo, inSavedView = false) {
+        const factory = this._ext._rowFactory;
+        if (task.index === this._ext._editingIndex) {
+            const editRow = this._ext._editingTag
+                ? factory.makeTagEditRow(task, todo, this._ext._editingTag)
+                : factory.makeEditRow(task, todo);
+            editRow.row.set_x_expand(true);
+            this._ext._contentSection.addMenuItem(editRow.row);
+            // An actor that is not yet mapped cannot take key focus.
+            editRow.entry.grab_key_focus();
+            return null;
+        }
+        const row = factory.makeTaskRow(task, categoryName, colors, todo, inSavedView);
+        row.set_x_expand(true);
+        this._ext._contentSection.addMenuItem(row);
+        return row;
     }
 }

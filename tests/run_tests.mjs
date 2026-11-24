@@ -27,6 +27,7 @@ import {popupArgs} from '../todo-md@ertugrulsefal.github.com/compat.js';
 import {testTaskDatesAndStars} from './task-dates-and-stars.mjs';
 import {testRepeat} from './repeat-tests.mjs';
 import {testReminders} from './reminder-tests.mjs';
+import {testSavedViews} from './saved-view-tests.mjs';
 
 // The extension's storage module no longer reads the disk (the Shell's read
 // path is async), so the suite keeps its own synchronous read. This file is
@@ -1075,12 +1076,16 @@ function testStaticChecks() {
 
     const renameWrite = uiLines.findIndex(l => l.includes('Storage.renameCategory('));
     const renameFile = uiLines.findIndex((l, i) => i > renameWrite
-        && l.includes('this._ext._file.commit(updated)'));
+        && l.includes("this._ext._file.commitDraft(updated, parsed) !== 'saved'"));
     const renameColour = uiLines.findIndex((l, i) => i > renameFile
         && l.includes('moveCategoryColor('));
+    const renameView = uiLines.findIndex(l => l.includes('renameSavedViewCategory(this._ext._settings'));
     record('static: renaming writes the file before moving the colour (L-018)',
         renameWrite !== -1 && renameFile > renameWrite && renameColour > renameFile,
         'same order as the new-category flow: file first, then the map');
+    record('static: category rename migrates saved views after a guarded file write',
+        renameWrite !== -1 && renameFile > renameWrite && renameView > renameColour,
+        'the view filter and category colours must only follow a successful file rename');
 
     // Found by the user in the first manual test of this panel: renaming from
     // a category tab threw them back to 'All'. set_value fires
@@ -2515,6 +2520,7 @@ testExtensibilitySkeleton();
 testTaskDue();
 testTaskDatesAndStars(record);
 testRepeat(record);
+testSavedViews(record);
 testWriteRead();
 restoreOriginal();
 testParseDocument();

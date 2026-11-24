@@ -89,6 +89,11 @@ the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
 - **Reminder delivery (v0.26.0)**. Renaming a task preserves its delivery
   history, and the next reminder uses the new title. Simultaneous and missed
   occurrences are combined into one notification per task.
+- **Saved task views (v0.27.0)**. Use `Views` to create, edit, or delete
+  your own tabs. Combine category, recurrence, star, and completion filters
+  with file order or due-date sorting, optionally putting starred tasks
+  first. The view definitions live in your GNOME profile and the Markdown
+  file keeps its original order.
 - Completed tasks get a strikethrough and faded text
 - **Live reload**: edits made outside the Shell (vim, atomic writes, anything)
   are picked up instantly
@@ -278,10 +283,13 @@ For the targeted headless Wayland test on GNOME 50.1, build the package with
 `bash tests/shell-tags.sh`. The script starts a Shell with an isolated home
 directory and settings.
 
+Run `bash tests/saved-views.sh regression` for saved-view filtering, task
+actions, and persistence across two headless Wayland sessions with the same
+temporary profile. Run `bash tests/saved-views.sh panel` for view management.
+
 ## Planned
 
 - [ ] Notification follow-up
-- [ ] Task views
 - [ ] Interface and usability improvements
 - [ ] Keyboard shortcut
 - [ ] Desktop widget
@@ -292,11 +300,13 @@ directory and settings.
 |---|---|
 | `todo-md@ertugrulsefal.github.com/extension.js` | Lifecycle, menu, interaction state |
 | `todo-md@ertugrulsefal.github.com/storage.js` | Pure functions: parse, mutate, serialize `~/todo.md` |
-| `todo-md@ertugrulsefal.github.com/tabBar.js` | The persistent category tab strip |
+| `todo-md@ertugrulsefal.github.com/tabBar.js` | The persistent category and saved-view tab strip |
 | `todo-md@ertugrulsefal.github.com/rowFactory.js` | Row builders (task rows, inline add/edit) |
 | `todo-md@ertugrulsefal.github.com/compat.js` | Version shims for Shell APIs that changed shape |
 | `todo-md@ertugrulsefal.github.com/menuView.js` | Menu view assembly: sections, scroll wrapper, rebuilds |
 | `todo-md@ertugrulsefal.github.com/categoryPanel.js` | The ⋮ category action panel (delete arm, colour picker) |
+| `todo-md@ertugrulsefal.github.com/savedViewPanel.js` | The saved-view manager and editor |
+| `todo-md@ertugrulsefal.github.com/savedViews.js` | Saved-view settings, filtering, and sorting |
 | `todo-md@ertugrulsefal.github.com/taskActions.js` | Inline task interactions: edit / add / toggle / delete |
 | `todo-md@ertugrulsefal.github.com/dragDrop.js` | Drag and drop for tasks and category tabs, plus the keyboard task move |
 | `todo-md@ertugrulsefal.github.com/fileSync.js` | The todo file: cached read, async load, atomic write, monitor |
@@ -307,6 +317,7 @@ directory and settings.
 | `tests/run_tests.mjs` | GJS unit, integration and static checks |
 | `tests/smoke.sh` | Check the extension state in the running Shell |
 | `tests/shell-tags.sh` | Run packaged tag and reminder checks in a headless Wayland Shell |
+| `tests/saved-views.sh` | Check saved views with temporary Markdown and settings |
 | `tools/make-package.sh` | Build the installable zip |
 | `tools/shell-api.sh` | Probe the installed Shell for every API the extension uses |
 | `docs/screenshots/` | Screenshots, named after the version they show |

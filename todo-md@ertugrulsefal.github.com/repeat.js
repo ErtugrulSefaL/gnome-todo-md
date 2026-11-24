@@ -67,7 +67,7 @@ export function nextOccurrence({interval, unit, anchor}, after) {
     return candidate > after ? candidate : inMonth(first + (occurrence + 1) * interval, preferredDay);
 }
 
-function scheduleError(raw, rule) {
+export function getRepeatScheduleError(raw, rule) {
     if (!rule) {
         return 'Enter a repeat rule using every, by and anchor.';
     }
@@ -84,7 +84,7 @@ function scheduleError(raw, rule) {
 
 export function validateRepeatDraft(raw, value) {
     const rule = parseRepeat(value);
-    return scheduleError(raw, rule) ?? rangeError(raw, rule);
+    return getRepeatScheduleError(raw, rule) ?? rangeError(raw, rule);
 }
 
 export function getTaskRepeatSummary(raw) {
@@ -98,7 +98,7 @@ export function getTaskRepeatSummary(raw) {
     if (rule.status === 'invalid') {
         return 'Invalid repeat rule';
     }
-    return scheduleError(raw, rule) ?? rangeError(raw, rule) ??
+    return getRepeatScheduleError(raw, rule) ?? rangeError(raw, rule) ??
         `Repeat every ${rule.interval}${rule.unit} by ${rule.by}`;
 }
 
@@ -150,7 +150,7 @@ export function toggleScheduledTask(content, index, now = new Date()) {
     if (rule.status === 'absent') {
         return Storage.toggleTask(content, index, now);
     }
-    if (rule.status !== 'valid' || scheduleError(raw, rule)) {
+    if (rule.status !== 'valid' || getRepeatScheduleError(raw, rule)) {
         return content;
     }
     return Storage.replaceTaskText(content, index, raw, advanceTask(raw, rule, Storage.localDateString(now)));

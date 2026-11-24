@@ -4,6 +4,16 @@ All notable changes to the Todo extension are documented in this file.
 The project uses Semantic Versioning (0.y.z until 1.0.0). A version is assigned
 when a work unit is completed and approved.
 
+## 0.27.0 - 2026-11-24
+
+### Added
+
+- Create, edit, and delete named task views with the panel's `Views` menu.
+  Saved views appear as tabs and use the GNOME profile for persistence.
+- Combine category, recurrence, star, and completion filters. Sort by file
+  order or due date and optionally put starred tasks first. The Markdown order
+  and existing category tabs keep their original behavior.
+
 ## 0.26.0 - 2026-11-23
 
 ### Fixed
