@@ -49,21 +49,47 @@ export class TaskActions {
         this._ext = ext;
     }
 
-    startEditing(index) {
-        this._ext._closeInteractions();
-        this._ext._editingIndex = index;
-        this._ext._menu.refreshTodoMenu();
-    }
-
-    startTagEditing(index, snapshot, key) {
-        const current = this._ext._file.read();
-        if (!current.ok || current.raw !== snapshot.raw || current.epoch !== snapshot.epoch) {
+    startEditing(task, snapshot) {
+        if (!this._canEdit(snapshot)) {
             return;
         }
-        this._ext._closeInteractions();
-        this._ext._editingIndex = index;
-        this._ext._editingTag = key;
-        this._ext._menu.refreshTodoMenu();
+        const editor = this._ext._rowFactory.makeTaskEditForm(task.raw, applyTagDraft);
+        const origin = {task};
+        this._ext._management.open({
+            ...editor, origin, title: this._editorTitle('Edit task', task), saveLabel: 'Save',
+            save: () => editor.stagePendingTag()
+                ? this.finishEditing(editor.entry.get_text(), task, snapshot)
+                : {error: 'Review the tag before saving the task.'},
+        });
+    }
+
+    startTagEditing(task, snapshot, key) {
+        if (!this._canEdit(snapshot)) {
+            return;
+        }
+        const management = this._ext._management;
+        const editor = this._ext._rowFactory.makeTagEditForm(task, key, request => {
+            const {error, returnTo} = this.finishEditing(task.raw, task, snapshot, request, key);
+            if (!error) {
+                management.close(returnTo);
+            }
+            return error ?? null;
+        }, () => management.close());
+        management.open({
+            ...editor, origin: {task, key}, title: this._editorTitle(`Edit ${editor.label.toLowerCase()}`, task),
+        });
+    }
+
+    _canEdit(snapshot) {
+        const current = this._ext._file.read();
+        return !this._ext._management.actor && current.ok &&
+            current.raw === snapshot.raw && current.epoch === snapshot.epoch;
+    }
+
+    _editorTitle(label, task) {
+        const text = Array.from(task.text);
+        const title = text.length > 60 ? `${text.slice(0, 59).join('')}…` : task.text;
+        return title ? `${label} · ${title}` : label;
     }
 
     cancelEditing() {
@@ -71,41 +97,35 @@ export class TaskActions {
         this._ext._menu.refreshTodoMenu();
     }
 
-    finishEditing(text, task, snapshot, request) {
-        if (task.index !== this._ext._editingIndex) {
-            return 'The editor is no longer open.';
-        }
+    finishEditing(text, task, snapshot, request, key) {
         let raw = text;
-        if (!raw.trim() && !request) {
-            this.cancelEditing();
-            return null;
-        }
         if (!raw.trim()) {
-            return 'Enter a task title.';
+            return {error: 'Enter a task title.'};
         }
         if (request) {
             const {raw: next, error} = applyTagDraft(raw, request);
             if (error) {
-                return error;
+                return {error};
             }
             raw = next;
         }
         const reminderId = Storage.getReminderTaskId(task.raw);
-        if (reminderId && !Storage.getTaskTagValues(raw, Storage.REMINDER_ID_TAG).length) {
-            raw = Storage.updateTaskTagText(raw, Storage.REMINDER_ID_TAG, reminderId);
+        if (reminderId && Storage.getReminderTaskId(raw) !== reminderId) {
+            raw = Storage.updateTaskTagText(raw, Storage.REMINDER_ID_TAG, reminderId,
+                {resolveDuplicates: true});
             if (raw === null) {
-                return 'The edit would invalidate the task reminder ID.';
+                return {error: 'The edit would invalidate the task reminder ID.'};
             }
         }
         const updated = Storage.replaceTaskText(snapshot.raw, task.index, task.raw, raw);
         const error = draftWriteError(this._ext._file.commitDraft(updated, snapshot));
         if (error) {
-            return error;
+            return {error};
         }
-        this._ext._focusIndex = task.index;
-        this._ext._closeInteractions();
-        this._ext._menu.refreshTodoMenu();
-        return null;
+        const current = this._ext._file.read();
+        const saved = Storage.splitLines(current.raw).tasks.find(item => item.index === task.index);
+        const focusTask = {index: task.index, raw: saved?.text ?? task.raw};
+        return {returnTo: {focus: {task: focusTask, key}}};
     }
 
     addTask(text, category, snapshot, request) {

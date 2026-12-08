@@ -1,195 +1,147 @@
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-
+import {setVerticalOrientation} from './compat.js';
+import {renameSavedViewCategory} from './savedViews.js';
 import * as Storage from './storage.js';
-import {popupArgs} from './compat.js';
 
-// The ⋮ category action panel and its two sub-states (delete arm, colour
-// picker). The panel state lives on the extension.
 export class CategoryPanel {
     constructor(ext) {
         this._ext = ext;
     }
 
-    hide() {
-        this.resetDeleteConfirm();
-        if (this._ext._colorPickerOpen) {
-            this._ext._colorPickerOpen = false;
-            this._ext._colorRow.hide();
-            for (const item of this._ext._actionsItems) {
-                item.show();
-            }
+    open(categoryName = null, origin = 'category-action') {
+        const ext = this._ext;
+        const base = ext._file.read();
+        const categories = Storage.parseDocument(base.raw).categories;
+        const creating = categoryName === null;
+        const category = categories.find(({name}) => name === categoryName);
+        if (!creating && !category) {
+            return;
         }
-        if (this._ext._actions && this._ext._actions.isOpen) {
-            this._ext._actions.close(
-                popupArgs(this._ext._actions, 'close', false));
+        const oldColor = creating ? null : Storage.categoryColorHex(categoryName, this._colors());
+        let color = creating ? Storage.nextCategoryColor(categories.length) : oldColor;
+        const initialColor = color;
+        const form = new St.BoxLayout({style_class: 'todo-management-form'});
+        setVerticalOrientation(form, Clutter.Orientation.VERTICAL);
+        const entry = new St.Entry({
+            text: categoryName ?? '',
+            hint_text: 'Category name',
+            accessible_name: 'Category name',
+            style_class: 'todo-edit-entry',
+            x_expand: true,
+        });
+        if (category?.implicit) {
+            entry.clutter_text.set_editable(false);
         }
+        form.add_child(new St.Label({text: 'Name'}));
+        form.add_child(entry);
+        form.add_child(new St.Label({text: 'Color'}));
+        form.add_child(this._makePalette(color, next => (color = next)));
+
+        ext._management.open({
+            title: creating ? 'New category' : `Edit category · ${categoryName}`,
+            form, entry, origin,
+            target: creating ? null : {category: categoryName},
+            isDirty: () => entry.get_text() !== (categoryName ?? '') || color !== initialColor,
+            save: () => this._save(base, categoryName, entry.get_text().trim(), color, oldColor),
+            remove: category && !category.implicit ? () => this._delete(base, categoryName) : null,
+            prompt: creating ? null : `Delete “${categoryName}” and its tasks?`,
+        });
     }
 
-    resetDeleteConfirm() {
-        if (this._ext._deleteConfirming && this._ext._actionsDeleteItem) {
-            this._ext._deleteConfirming = false;
-            this._ext._actionsDeleteItem.label.text = 'Delete';
-            this._ext._actionsDeleteItem.remove_style_class_name(
-                'todo-action-confirm');
-        }
-    }
-
-    makePanel() {
-        const arrow = new St.Icon({icon_name: 'pan-down-symbolic'});
-        arrow.visible = false;
-        this._ext._actions = new PopupMenu.PopupSubMenu(null, arrow);
-
-        const addItem = new PopupMenu.PopupMenuItem('Add task');
-        addItem.connect('activate', () => {
-            const target = this._ext._actionsCategory;
-            this.hide();
-            this._ext._tasks.toggleAdd(target);
-        });
-
-        const colorItem = new PopupMenu.PopupMenuItem('Change color');
-        colorItem.connect('activate', () => this.openColorPicker());
-
-        const renameItem = new PopupMenu.PopupMenuItem('Rename');
-        renameItem.connect('activate', () => {
-            const target = this._ext._actionsCategory;
-            this.hide();
-            this._ext._closeInteractions();
-            this._ext._renamingCategory = target;
-            this._ext._menu.refreshTodoMenu();
-        });
-
-        const deleteItem = new PopupMenu.PopupMenuItem('Delete');
-        deleteItem.add_style_class_name('todo-action-danger');
-        deleteItem.connect('activate', () => {
-            const target = this._ext._actionsCategory;
-            if (!this._ext._deleteConfirming) {
-                this._ext._deleteConfirming = true;
-                deleteItem.label.text = 'Confirm delete?';
-                deleteItem.add_style_class_name('todo-action-confirm');
-                return;
-            }
-            this.hide();
-            this.deleteCategory(target);
-        });
-        this._ext._actionsDeleteItem = deleteItem;
-
-        this._ext._actionsItems = [addItem, colorItem, renameItem, deleteItem];
-        for (const item of this._ext._actionsItems) {
-            this._ext._actions.box.add_child(item.actor);
-        }
-        this._ext._actions.box.add_child(this.makeColorRow());
-        this._ext._actions.actor.hide();
-    }
-
-    makeColorRow() {
+    _makePalette(selected, setColor) {
         const row = new St.BoxLayout({style_class: 'todo-color-row'});
-        this._ext._swatches = [];
-        Storage.CATEGORY_PALETTE.forEach((hex, i) => {
-            const swatch = new St.Button({
-                style_class: 'todo-swatch',
+        const values = [...Storage.CATEGORY_PALETTE, null];
+        const swatches = values.map((color, index) => {
+            const button = new St.Button({
+                accessible_name: color === null ? 'Remove category colour'
+                    : `Set category colour to ${Storage.CATEGORY_PALETTE_NAMES[index]}`,
+                style_class: color === null ? 'todo-swatch todo-swatch-none' : 'todo-swatch',
+                can_focus: true,
                 toggle_mode: true,
-                accessible_name: 'Set category colour to '
-                    + Storage.CATEGORY_PALETTE_NAMES[i],
             });
-            swatch.set_style(`background-color: ${hex};`);
-            swatch.connect('clicked', () => this.applyColor(hex));
-            this._ext._swatches.push({button: swatch, hex});
-            row.add_child(swatch);
+            if (color === null) {
+                button.set_child(new St.Icon({icon_name: 'action-unavailable-symbolic'}));
+            } else {
+                button.set_style(`background-color: ${color};`);
+            }
+            button.set_checked(color === selected);
+            button.connect('clicked', () => {
+                setColor(color);
+                swatches.forEach((choice, i) => choice.set_checked(values[i] === color));
+            });
+            row.add_child(button);
+            return button;
         });
-        const none = new St.Button({
-            style_class: 'todo-swatch todo-swatch-none',
-            toggle_mode: true,
-            accessible_name: 'Remove category colour',
-            child: new St.Icon({
-                icon_name: 'action-unavailable-symbolic',
-                style_class: 'system-status-icon',
-            }),
-        });
-        none.connect('clicked', () => this.applyColor(null));
-        this._ext._swatches.push({button: none, hex: null});
-        row.add_child(none);
-        this._ext._colorRow = row;
-        row.hide();
         return row;
     }
 
-    openColorPicker() {
-        this.resetDeleteConfirm();
-        this._ext._colorPickerOpen = true;
-        for (const item of this._ext._actionsItems) {
-            item.hide();
-        }
-        this.markSelectedSwatch();
-        this._ext._colorRow.show();
+    _colors() {
+        return this._ext._settings.get_value('category-colors').recursiveUnpack();
     }
 
-    markSelectedSwatch() {
-        const colors = this._ext._settings.get_value('category-colors')
-            .recursiveUnpack();
-        const current = Storage.categoryColorHex(
-            this._ext._actionsCategory, colors);
-        for (const {button, hex} of this._ext._swatches) {
-            button.set_checked(hex === current);
-        }
+    _setColors(colors, next) {
+        return next === colors || this._ext._settings.set_value('category-colors',
+            GLib.Variant.new('a{ss}', next));
     }
 
-    applyColor(hex) {
-        const target = this._ext._actionsCategory;
-        this.hide();
-        const colors = this._ext._settings.get_value('category-colors')
-            .recursiveUnpack();
-        const next = hex === null
-            ? Storage.removeCategoryColor(colors, target)
-            : Storage.setCategoryColor(colors, target, hex);
-        if (next !== colors) {
-            this._ext._settings.set_value('category-colors',
-                GLib.Variant.new('a{ss}', next));
+    _save(base, categoryName, name, color, oldColor) {
+        const creating = categoryName === null;
+        const renamed = !creating && name !== categoryName;
+        if (!Storage.isUsableCategoryName(name)) {
+            return {error: 'Enter a valid category name.'};
         }
-        this._ext._menu.refreshTodoMenu();
-    }
-
-    toggleActions(categoryName) {
-        if (this._ext._actionsCategory === categoryName) {
-            this._ext._closeInteractions();
-            this._ext._menu.refreshTodoMenu();
-            return;
+        const updated = creating ? Storage.addCategory(base.raw, name)
+            : Storage.renameCategory(base.raw, categoryName, name);
+        if ((creating || renamed) && updated === base.raw) {
+            return {error: 'That category name is unavailable.'};
         }
-        this._ext._closeInteractions();
-        this._ext._actionsCategory = categoryName;
-        this._ext._menu.refreshTodoMenu();
-    }
+        const colors = this._colors();
+        if (!creating && Storage.categoryColorHex(categoryName, colors) !== oldColor) {
+            return {error: 'The category color changed. Reopen the editor and try again.'};
+        }
+        const error = this._write(base, updated);
+        if (error) {
+            return {error};
+        }
 
-    openActionsFor(categoryName) {
-        this._ext._closeInteractions();
-        this._ext._activeCategory = categoryName;
-        this._ext._actionsCategory = categoryName;
+        let next = renamed ? Storage.removeCategoryColor(colors, categoryName) : colors;
+        next = color === null ? Storage.removeCategoryColor(next, name)
+            : Storage.setCategoryColor(next, name, color);
+        this._ext._activeCategory = name;
         this._ext._activeViewId = null;
-        this._ext._menu.refreshTodoMenu();
+        this._setColors(colors, next);
+        if (renamed) {
+            renameSavedViewCategory(this._ext._settings, categoryName, name);
+        }
+        return {returnTo: {category: name, filter: null, focus: creating ? 'selection' : 'category-action'}};
     }
 
-    deleteCategory(categoryName) {
-        const parsed = this._ext._file.read();
-        const updated = Storage.deleteCategory(parsed.raw, categoryName);
-        if (updated === parsed.raw) {
-            this._ext._tasks.cancelEditing();
-            return;
+    _delete(base, name) {
+        const updated = Storage.deleteCategory(base.raw, name);
+        if (updated === base.raw) {
+            return {error: 'This category cannot be deleted.'};
         }
-        if (!this._ext._file.commit(updated)) {
-            this._ext._tasks.cancelEditing();
-            return;
+        const error = this._write(base, updated);
+        if (error) {
+            return {error};
         }
-        this._ext._closeInteractions();
-        // File first, then colour.
-        const colors = this._ext._settings.get_value('category-colors')
-            .recursiveUnpack();
-        const kept = Storage.removeCategoryColor(colors, categoryName);
-        if (kept !== colors) {
-            this._ext._settings.set_value('category-colors',
-                GLib.Variant.new('a{ss}', kept));
+        const colors = this._colors();
+        this._setColors(colors, Storage.removeCategoryColor(colors, name));
+        return {returnTo: {category: null, filter: null, focus: 'selection'}};
+    }
+
+    _write(base, updated) {
+        const result = this._ext._file.commitDraft(updated, base);
+        if (result === 'saved') {
+            return null;
         }
-        this._ext._menu.refreshTodoMenu();
+        if (result === 'pending') {
+            return 'The file is loading. Try again.';
+        }
+        return result === 'conflict' ? 'The file changed. Reopen the editor and try again.'
+            : 'Could not save the todo file.';
     }
 }

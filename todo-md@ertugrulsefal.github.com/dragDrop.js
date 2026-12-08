@@ -7,7 +7,7 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 
 import * as Storage from './storage.js';
 
-// Drag and drop for tasks and category tabs, plus the keyboard task move.
+// Drag and drop for tasks and categories, plus the keyboard task move.
 export class DragDrop {
     constructor(ext) {
         this._ext = ext;
@@ -20,11 +20,10 @@ export class DragDrop {
             dragMotion: event => this.onDragMotion(event),
             dragDrop: () => DND.DragDropResult.CONTINUE,
         };
-        // Two lines: the row's takes its width from the row, the tab's its height.
         this._ext._dropLine = new St.Widget({style_class: 'todo-drop-line todo-drop-line-h'});
         this._ext._dropLine.visible = false;
         Main.uiGroup.add_child(this._ext._dropLine);
-        this._ext._tabDropLine = new St.Widget({style_class: 'todo-drop-line todo-drop-line-v'});
+        this._ext._tabDropLine = new St.Widget({style_class: 'todo-drop-line todo-drop-line-h'});
         this._ext._tabDropLine.visible = false;
         Main.uiGroup.add_child(this._ext._tabDropLine);
         this._ext._dragHint = new St.Label({style_class: 'todo-drag-hint'});
@@ -142,7 +141,6 @@ export class DragDrop {
         return DND.DragMotionResult.MOVE_DROP;
     }
 
-    // The strip runs horizontally, so the line stands upright in the landing gap.
     // A refused spot answers NO_DROP and says why in the hint.
     onCategoryDragMotion(event) {
         const drag = this._ext._dragging;
@@ -180,42 +178,33 @@ export class DragDrop {
         return DND.DragMotionResult.MOVE_DROP;
     }
 
-    // The drop slot at a stage point — how many tabs the pointer has passed; null
-    // off the strip, which keeps the '+' button and the rest of the menu out.
+    // Restrict the stage position to the visible category portion of the scroller.
     categorySlotAt(x, y) {
-        const tabs = this.categoryTabs();
-        if (tabs.length === 0) {
+        const sidebar = this._ext._sidebar;
+        const tabs = sidebar.categoryButtons;
+        if (!sidebar.bar.visible || tabs.length === 0) {
             return null;
         }
-        const {scroller, firstSavedTab} = this._ext._tabBar;
+        const {categoryList, scroller} = sidebar;
         const [sx, sy] = scroller.get_transformed_position();
+        const [, cy] = categoryList.get_transformed_position();
         if (x < sx || x > sx + scroller.get_width()
-            || y < sy || y > sy + scroller.get_height()) {
+            || y < Math.max(sy, cy)
+            || y > Math.min(sy + scroller.get_height(), cy + categoryList.get_height())) {
             return null;
-        }
-        if (firstSavedTab) {
-            const [viewX] = firstSavedTab.get_transformed_position();
-            const [lastCategoryX] = tabs[tabs.length - 1].get_transformed_position();
-            if (viewX > lastCategoryX ? x >= viewX : x <= viewX + firstSavedTab.get_width()) {
-                return null;
-            }
         }
         let slot = 0;
         for (const tab of tabs) {
-            const [tx] = tab.get_transformed_position();
-            if (x > tx + tab.get_width() / 2) {
+            const [, ty] = tab.get_transformed_position();
+            if (y > ty + tab.get_height() / 2) {
                 slot += 1;
             }
         }
         return slot;
     }
 
-    // Tab buttons in strip order; 'All' carries no category name, so it is filtered out.
     categoryTabs() {
-        return this._ext._tabBar
-            ? this._ext._tabBar.tabsBox.get_children()
-                .filter(actor => actor._todoCategoryName !== undefined)
-            : [];
+        return this._ext._sidebar.categoryButtons;
     }
 
     // The first category's name, for the refusal text.
@@ -230,10 +219,11 @@ export class DragDrop {
         }
         const tabs = this.categoryTabs();
         const target = slot < tabs.length ? tabs[slot] : tabs[tabs.length - 1];
-        const [tx, ty] = target.get_transformed_position();
+        const row = target.get_parent();
+        const [tx, ty] = row.get_transformed_position();
         this._ext._tabDropLine.set_position(
-            slot < tabs.length ? tx : tx + target.get_width(), ty);
-        this._ext._tabDropLine.set_height(target.get_height());
+            tx, slot < tabs.length ? ty : ty + row.get_height());
+        this._ext._tabDropLine.set_width(row.get_width());
         this._ext._tabDropLine.visible = true;
     }
 
@@ -243,14 +233,15 @@ export class DragDrop {
         }
     }
 
-    // Say why a category drop is refused, right under the strip.
+    // Say why a category drop is refused, near the header.
     showDragHint(text) {
         if (!this._ext._dragHint) {
             return;
         }
         this._ext._dragHint.set_text(text);
-        const [bx, by] = this._ext._tabBar.bar.get_transformed_position();
-        this._ext._dragHint.set_position(bx, by + this._ext._tabBar.bar.get_height() + 4);
+        const header = this._ext._menu.header;
+        const [bx, by] = header.get_transformed_position();
+        this._ext._dragHint.set_position(bx, by + header.get_height() + 4);
         this._ext._dragHint.visible = true;
     }
 
@@ -267,8 +258,7 @@ export class DragDrop {
             : 'it holds content above the first heading.';
     }
 
-    // The Shell's drag does not move a ScrollView's adjustment, so a strip wider
-    // than the menu is scrolled from here while the pointer rests near an edge.
+    // A Shell drag does not move a ScrollView's adjustment.
     startAutoScroll() {
         this._ext._dragX = null;
         this._ext._dragY = null;
@@ -291,19 +281,23 @@ export class DragDrop {
         if (this._ext._dragging?.kind !== 'category' || this._ext._dragX === null) {
             return;
         }
-        const scroller = this._ext._tabBar.scroller;
-        const adjustment = scroller.hadjustment;
+        const scroller = this._ext._sidebar.scroller;
+        const adjustment = scroller.vadjustment;
         if (!adjustment) {
             return;
         }
-        const [sx] = scroller.get_transformed_position();
-        const width = scroller.get_width();
+        const [sx, sy] = scroller.get_transformed_position();
+        const height = scroller.get_height();
+        if (this._ext._dragX < sx || this._ext._dragX > sx + scroller.get_width()
+            || this._ext._dragY < sy || this._ext._dragY > sy + height) {
+            return;
+        }
         const EDGE = 24;
         const STEP = 8;
         let delta = 0;
-        if (this._ext._dragX < sx + EDGE) {
+        if (this._ext._dragY < sy + EDGE) {
             delta = -STEP;
-        } else if (this._ext._dragX > sx + width - EDGE) {
+        } else if (this._ext._dragY > sy + height - EDGE) {
             delta = STEP;
         }
         if (delta !== 0) {

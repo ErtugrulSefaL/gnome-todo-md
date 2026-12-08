@@ -1,6 +1,3 @@
-/* Icon-only buttons: the category header's ⋮, the task rows' edit / delete /
- * drag handle and the tab bar's '+'. */
-
 .todo-icon-button {
     min-width: 28px;
     max-width: 28px;
@@ -38,6 +35,9 @@
 .todo-task-tag {
     font-size: 0.9em;
     margin-left: 32px;
+    padding: 1px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
 }
 
 .todo-task-tag:rtl {
@@ -74,12 +74,6 @@
 .todo-view-options {
     spacing: 4px;
     padding: 0 12px;
-}
-
-.todo-tab-group-separator {
-    width: 1px;
-    height: 1em;
-    background-color: rgba(128, 128, 128, 0.55);
 }
 
 .todo-view-row-category {
@@ -122,31 +116,92 @@
 }
 
 
-.todo-tab-bar {
-    /* Between the tab rail and the '+' button. */
+.todo-menu-header {
+    spacing: 5px;
+    padding: 3px 4px 7px;
+}
+
+.todo-menu-title {
+    font-weight: bold;
+}
+
+.todo-progress-count {
+    font-size: 0.9em;
+}
+
+.todo-progress-track {
+    width: 44px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: rgba(128, 128, 128, 0.24);
+}
+
+.todo-progress-track.todo-progress-zero {
+    background-color: rgba(200, 48, 48, 0.35);
+}
+
+.todo-progress-fill {
+    height: 6px;
+    border-radius: 999px;
+}
+
+.todo-progress-red {
+    background-color: #d94747;
+}
+
+.todo-progress-orange {
+    background-color: #dc721f;
+}
+
+.todo-progress-yellow {
+    background-color: #c49a17;
+}
+
+.todo-progress-green {
+    background-color: #2f9e56;
+}
+
+.todo-menu-body {
     spacing: 6px;
-    padding: 4px 0;
 }
 
-.todo-tab-strip {
-    spacing: 4px;
-    padding: 3px;
+.todo-sidebar {
+    padding: 4px;
     border-radius: 10px;
-    background-color: rgba(128, 128, 128, 0.15);
 }
 
-.todo-tab {
-    padding: 3px 12px;
-    font-weight: normal;
+.todo-sidebar-divider {
+    height: 1px;
+    margin: 4px 5px;
+    background-color: rgba(128, 128, 128, 0.26);
+}
+
+.todo-sidebar-heading {
+    padding: 3px 0 0 5px;
+    font-weight: bold;
+}
+
+.todo-sidebar-choice,
+.todo-sidebar-filter-toggle {
+    min-height: 24px;
+    padding: 3px 6px;
     border-radius: 7px;
     background-color: transparent;
-    transition-duration: 120ms;
 }
 
-.todo-tab:checked {
+.todo-sidebar-choice {
+    font-weight: normal;
+}
+
+.todo-sidebar-choice:checked {
     font-weight: bold;
-    /* Fallback only — see the theme-aware block. */
     background-color: rgba(128, 128, 128, 0.25);
+}
+
+.todo-sidebar-choice:focus,
+.todo-sidebar-filter-toggle:focus,
+.todo-icon-button:focus {
+    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.85);
 }
 
 .todo-empty-row {
@@ -169,9 +224,7 @@
     text-decoration: underline;
 }
 
-/* Emphasis ring for the strip's '+' while it is the only control there
- * (see .todo-light / .todo-dark below for the ring's colour). */
-.todo-tab-add-hint {
+.todo-sidebar-add-hint {
     border: 2px solid rgba(128, 128, 128, 0.6);
 }
 
@@ -240,73 +293,63 @@
     background-color: rgba(255, 255, 255, 0.12);
 }
 
-.todo-light .todo-tab-strip {
+.todo-light .todo-sidebar {
     background-color: rgba(0, 0, 0, 0.06);
 }
 
-.todo-dark .todo-tab-strip {
+.todo-dark .todo-sidebar {
     background-color: rgba(0, 0, 0, 0.24);
 }
 
-.todo-light .todo-tab:focus,
-.todo-light .todo-icon-button:focus {
-    background-color: transparent;
-}
-
-.todo-dark .todo-tab:focus,
-.todo-dark .todo-icon-button:focus {
-    background-color: transparent;
-}
-
-.todo-light .todo-tab:hover,
+.todo-light .todo-sidebar-choice:hover,
 .todo-light .todo-icon-button:hover {
     background-color: rgba(0, 0, 0, 0.05);
 }
 
-.todo-dark .todo-tab:hover,
+.todo-dark .todo-sidebar-choice:hover,
 .todo-dark .todo-icon-button:hover {
     background-color: rgba(255, 255, 255, 0.08);
 }
 
-.todo-light .todo-tab:active,
+.todo-light .todo-sidebar-choice:active,
 .todo-light .todo-icon-button:active {
     background-color: rgba(0, 0, 0, 0.09);
 }
 
-.todo-dark .todo-tab:active,
+.todo-dark .todo-sidebar-choice:active,
 .todo-dark .todo-icon-button:active {
     background-color: rgba(255, 255, 255, 0.16);
 }
 
-.todo-light .todo-tab:checked {
+.todo-light .todo-sidebar-choice:checked {
     background-color: #ffffff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 
-.todo-dark .todo-tab:checked {
+.todo-dark .todo-sidebar-choice:checked {
     background-color: rgba(255, 255, 255, 0.13);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-.todo-light .todo-tab:checked:hover {
+.todo-light .todo-sidebar-choice:checked:hover {
     background-color: #ffffff;
 }
 
-.todo-dark .todo-tab:checked:hover {
+.todo-dark .todo-sidebar-choice:checked:hover {
     background-color: rgba(255, 255, 255, 0.17);
 }
 
 .todo-light .todo-scroll StScrollBar > .vhandle,
 .todo-light .todo-scroll StScrollBar #vhandle,
-.todo-light .todo-tab-bar StScrollBar > .hhandle,
-.todo-light .todo-tab-bar StScrollBar #hhandle {
+.todo-light .todo-sidebar StScrollBar > .vhandle,
+.todo-light .todo-sidebar StScrollBar #vhandle {
     background-color: rgba(0, 0, 0, 0.32);
 }
 
 .todo-dark .todo-scroll StScrollBar > .vhandle,
 .todo-dark .todo-scroll StScrollBar #vhandle,
-.todo-dark .todo-tab-bar StScrollBar > .hhandle,
-.todo-dark .todo-tab-bar StScrollBar #hhandle {
+.todo-dark .todo-sidebar StScrollBar > .vhandle,
+.todo-dark .todo-sidebar StScrollBar #vhandle {
     background-color: rgba(255, 255, 255, 0.32);
 }
 
@@ -319,10 +362,6 @@
     height: 3px;
 }
 
-.todo-drop-line-v {
-    width: 3px;
-}
-
 .todo-drop-line.todo-light {
     background-color: rgba(0, 0, 0, 0.65);
 }
@@ -331,7 +370,7 @@
     background-color: rgba(255, 255, 255, 0.75);
 }
 
-/* Why a category drop is refused, shown under the tab strip. */
+
 .todo-drag-hint {
     padding: 2px 8px;
     border-radius: 4px;
@@ -365,10 +404,106 @@
     color: #78aeed;
 }
 
-.todo-light .todo-tab-add-hint {
+.todo-light .todo-sidebar-add-hint {
     border-color: rgba(0, 0, 0, 0.45);
 }
 
-.todo-dark .todo-tab-add-hint {
+.todo-dark .todo-sidebar-add-hint {
     border-color: rgba(255, 255, 255, 0.6);
+}
+
+.todo-light .todo-tag-start {
+    color: #224d35;
+    background-color: #dcefe2;
+    border-color: #83b298;
+}
+
+.todo-dark .todo-tag-start {
+    color: #cee9d6;
+    background-color: #263e31;
+    border-color: #567d63;
+}
+
+.todo-light .todo-tag-due {
+    color: #634217;
+    background-color: #f5e7cf;
+    border-color: #c4a069;
+}
+
+.todo-dark .todo-tag-due {
+    color: #f2dab8;
+    background-color: #453827;
+    border-color: #927547;
+}
+
+.todo-light .todo-tag-notify {
+    color: #553875;
+    background-color: #eee3f7;
+    border-color: #ad96c8;
+}
+
+.todo-dark .todo-tag-notify {
+    color: #e2d1f2;
+    background-color: #42354f;
+    border-color: #816d99;
+}
+
+.todo-light .todo-tag-repeat {
+    color: #2d4c79;
+    background-color: #e0ebfa;
+    border-color: #8eacd5;
+}
+
+.todo-dark .todo-tag-repeat {
+    color: #d1e2f9;
+    background-color: #293b55;
+    border-color: #627ea4;
+}
+
+.todo-management-overlay {
+    padding: 6px;
+    border-radius: 10px;
+}
+
+.todo-light .todo-management-overlay {
+    background-color: rgba(27, 37, 55, 0.13);
+}
+
+.todo-dark .todo-management-overlay {
+    background-color: rgba(0, 0, 0, 0.27);
+}
+
+.todo-management-card {
+    spacing: 8px;
+    padding: 10px;
+    border-radius: 8px;
+}
+
+.todo-light .todo-management-card {
+    background-color: rgba(250, 250, 252, 0.97);
+}
+
+.todo-dark .todo-management-card {
+    background-color: rgba(39, 39, 42, 0.97);
+}
+
+.todo-management-actions {
+    spacing: 5px;
+}
+
+.todo-sidebar-editing {
+    margin-left: 6px;
+    margin-bottom: 3px;
+    font-size: 0.8em;
+    font-weight: bold;
+}
+
+.todo-management-title {
+    font-size: 1.25em;
+    font-weight: bold;
+}
+
+.todo-management-content,
+.todo-management-form {
+    spacing: 8px;
 }

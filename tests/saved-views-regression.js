@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 const lines = [
     '# Tasks',
@@ -54,35 +54,35 @@ function checkViews(settings) {
     return settingsValue;
 }
 
-function createView(menu, content, name, configure) {
-    click(menu.box, 'Views');
-    click(content, 'New view…');
-    control(content, 'View name').set_text(name);
-    configure();
-    click(content, 'Save view');
+function createView(ext, menu, name, configure) {
+    click(menu.box, 'New filter');
+    const dialog = ext._management.actor;
+    control(dialog, 'Filter name').set_text(name);
+    configure(dialog);
+    click(dialog, 'Create');
 }
 
 async function exerciseViews(ext, menu, content, rail, expected) {
     const readyForTaskAction = () => until(
         () => !ext._file.pending && ext._file.read().raw === expected.join('\r\n'),
         'The file monitor did not settle before the next task action');
-    createView(menu, content, 'Daily', () => {
-        click(content, /^Repeat filter:/);
-        click(content, 'Repeat: Every day');
-        click(content, /^Sort order:/);
-        click(content, 'Sort: Due date ascending');
-        click(content, 'Starred first');
+    createView(ext, menu, 'Daily', dialog => {
+        click(dialog, /^Repeat filter:/);
+        click(dialog, 'Repeat: Every day');
+        click(dialog, /^Sort order:/);
+        click(dialog, 'Sort: Due date ascending');
+        click(dialog, 'Starred first');
     });
     checkRows(content, [4, 8, 2, 11, 3, 9], 'Daily lost daily-only, timed due, star priority or undated-last order');
 
-    createView(menu, content, 'önemli!!!', () => {
-        click(content, /^Categories:/);
-        click(content, 'Category: Work');
-        click(content, 'Category: Home');
-        click(content, /^Star filter:/);
-        click(content, 'Star: Starred');
-        click(content, /^Sort order:/);
-        click(content, 'Sort: Due date descending');
+    createView(ext, menu, 'önemli!!!', dialog => {
+        click(dialog, /^Categories:/);
+        click(dialog, 'Category: Work');
+        click(dialog, 'Category: Home');
+        click(dialog, /^Star filter:/);
+        click(dialog, 'Star: Starred');
+        click(dialog, /^Sort order:/);
+        click(dialog, 'Sort: Due date descending');
     });
     checkRows(content, [2, 8, 4, 5, 9], 'The important view did not restrict stars to selected categories');
     checkViews(ext._settings);
@@ -96,9 +96,10 @@ async function exerciseViews(ext, menu, content, rail, expected) {
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     click(rail, 'View: Daily');
     await readyForTaskAction();
+    click(taskRow(content, 8), 'Task actions');
     click(taskRow(content, 8), 'Edit task');
-    const edit = control(content, 'Task text');
-    assert(edit.get_text().startsWith('Duplicate @due(2090-12-02 at 06:15)'),
+    const edit = control(ext._management.actor, 'Task text');
+    assert(entryHasFocus(edit) && edit.get_text().startsWith('Duplicate @due(2090-12-02 at 06:15)'),
         'Editing the sorted duplicate opened another task');
     edit.set_text(edit.get_text().replace('Duplicate', 'Home edited'));
     await press(keyboard, Clutter.KEY_Return);
@@ -131,7 +132,9 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     checkRows(content, [4, 11, 2, 3, 8, 9], 'The unstarred task did not re-sort in Daily');
 
     await readyForTaskAction();
+    click(taskRow(content, 4), 'Task actions');
     click(taskRow(content, 4), 'Delete task');
+    click(taskRow(content, 4), 'Confirm delete task');
     expected.splice(4, 1);
     assert(read() === expected.join('\r\n'), 'Deletion changed other Markdown bytes or line endings');
     checkRows(content, dailyAfterChanges, 'Daily did not refresh after deletion');
@@ -148,6 +151,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
         'The monitor did not pick up the external Markdown change');
     click(rail, 'Category: Work');
     checkRows(content, [2, 3, 4], 'Original category sort changed after the saved-view actions');
+    click(taskRow(content, 2), 'Task actions');
     assert(control(taskRow(content, 2), 'Reorder task')?.mapped,
         'The ordinary category row lost its existing reorder affordance');
     assert(read() === expected.join('\r\n'), 'Reading views after the actions changed Markdown bytes');
@@ -172,7 +176,7 @@ async function runSession() {
     menu.open(false);
     await until(() => menu.isOpen && !ext._file.pending, 'The popup never opened');
     const content = ext._contentSection.actor;
-    const rail = ext._tabBar.tabsBox;
+    const rail = ext._sidebar.list;
     if (phase === 'first') {
         assert(ext._settings.get_value('saved-views').recursiveUnpack().length === 0,
             'The isolated profile did not start empty');

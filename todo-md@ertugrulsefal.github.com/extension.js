@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import GLib from 'gi://GLib';
 
@@ -10,6 +11,7 @@ import {TodoFile} from './fileSync.js';
 import {TaskActions} from './taskActions.js';
 import {CategoryPanel} from './categoryPanel.js';
 import {DragDrop} from './dragDrop.js';
+import {ManagementDialog} from './managementDialog.js';
 import {MenuView} from './menuView.js';
 import {RowFactory} from './rowFactory.js';
 import {SavedViewPanel} from './savedViewPanel.js';
@@ -29,8 +31,9 @@ export default class TodoExtension extends Extension {
             (snapshot, path) => this._refreshNotifications(snapshot, path));
         this._tasks = new TaskActions(this);
         this._panel = new CategoryPanel(this);
+        this._management = new ManagementDialog(this);
         this._dnd = new DragDrop(this);
-        this._menu = new MenuView(this);
+        this._menu = new MenuView(this, () => this.openPreferences());
         this._savedViewPanel = new SavedViewPanel(this);
         this._activeViewId = null;
         // Single-interaction invariant; the instance survives disable/enable.
@@ -55,28 +58,12 @@ export default class TodoExtension extends Extension {
             });
         this._viewsSignal = this._settings.connect(`changed::${SAVED_VIEWS_KEY}`,
             () => this._menu.refreshTodoMenu());
-        // The inline max-height/min-width follow the setting.
+        // Both panes use the same height limit.
         this._heightSignal = this._settings.connect('changed::max-menu-height',
-            () => {
-                if (this._scrollWrapper) {
-                    this._scrollWrapper.set_style(
-                        `max-height: ${this._settings.get_int('max-menu-height')}px;`
-                        + ` min-width: ${this._settings.get_int('menu-width')}px;`);
-                }
-            });
-        // The menu box forces the width; the tab scroller its min/max pair.
+            () => this._menu.resize());
         this._widthSignal = this._settings.connect('changed::menu-width',
             () => {
-                const w = this._settings.get_int('menu-width');
-                if (this._indicator) {
-                    this._indicator.menu.box.set_style(
-                        `width: ${w}px; max-width: ${w}px;`);
-                }
-                if (this._scrollWrapper) {
-                    this._scrollWrapper.set_style(
-                        `max-height: ${this._settings.get_int('max-menu-height')}px;`
-                        + ` min-width: ${w}px;`);
-                }
+                this._menu.resize();
                 this._menu.refreshTodoMenu();
             });
 
@@ -87,6 +74,16 @@ export default class TodoExtension extends Extension {
             style_class: 'system-status-icon',
         });
         this._indicator.add_child(icon);
+
+        // The panel manager connects its Escape handler when the indicator is registered.
+        this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
+            if (!this._management?.actor || event.type() !== Clutter.EventType.KEY_PRESS
+                || event.get_key_symbol() !== Clutter.KEY_Escape) {
+                return Clutter.EVENT_PROPAGATE;
+            }
+            this._management.escape();
+            return Clutter.EVENT_STOP;
+        });
 
         // Refresh on open; the idle lets the open transition finish first —
         // clearing items during it breaks the layout.
@@ -108,7 +105,9 @@ export default class TodoExtension extends Extension {
                     });
                 } else {
                     // Closed: no interaction may survive into the next open.
+                    this._management?.destroy();
                     this._closeInteractions();
+                    this._sidebar?.closeNarrow();
                     this._focusIndex = -1;
                 }
             });
@@ -118,8 +117,8 @@ export default class TodoExtension extends Extension {
             menuWidth: this._settings.get_int('menu-width'),
             onToggle: (index, snapshot) => this._tasks.toggleTask(index, snapshot),
             onToggleStar: (task, snapshot) => this._tasks.toggleTaskStar(task, snapshot),
-            onEdit: index => this._tasks.startEditing(index),
-            onEditTag: (index, snapshot, key) => this._tasks.startTagEditing(index, snapshot, key),
+            onEdit: (task, snapshot) => this._tasks.startEditing(task, snapshot),
+            onEditTag: (task, snapshot, key) => this._tasks.startTagEditing(task, snapshot, key),
             onDelete: (index, snapshot) => this._tasks.deleteTask(index, snapshot),
             onMove: (index, categoryName, direction, snapshot) =>
                 this._dnd.moveTask(index, categoryName, direction, snapshot),
@@ -129,12 +128,6 @@ export default class TodoExtension extends Extension {
             onDrop: (toIndex, toCategory) => this._dnd.onDrop(toIndex, toCategory),
             onAddTask: (text, categoryName, snapshot, request) =>
                 this._tasks.addTask(text, categoryName, snapshot, request),
-            onFinishEditing: (text, task, snapshot, request) =>
-                this._tasks.finishEditing(text, task, snapshot, request),
-            onCancelEditing: index => {
-                this._focusIndex = index;
-                this._tasks.cancelEditing();
-            },
         });
 
         Main.panel.addToStatusArea(this.uuid, this._indicator);
@@ -213,7 +206,8 @@ export default class TodoExtension extends Extension {
         }
         this._settings.disconnect(this._viewsSignal);
         this._viewsSignal = null;
-        this._savedViewPanel.close();
+        this._management.destroy();
+        this._management = null;
         this._savedViewPanel = null;
         this._activeViewId = null;
         // St.Settings is a shell singleton; our handler must go with us.
@@ -241,24 +235,6 @@ export default class TodoExtension extends Extension {
             this._dragHint.destroy();
             this._dragHint = null;
         }
-        // Children before owners: the popup's destroy() tears down its subtree.
-        if (this._actionsDeleteItem) {
-            this._actionsDeleteItem.destroy();
-            this._actionsDeleteItem = null;
-        }
-        if (this._colorRow) {
-            this._colorRow.destroy();
-            this._colorRow = null;
-        }
-        // The PopupSubMenu owns a Main.sessionMode connection, so it goes before
-        // the content section that holds its actor.
-        if (this._actions) {
-            this._actions.destroy();
-            this._actions = null;
-            this._actionsItems = null;
-            this._swatches = null;
-            this._colorPickerOpen = false;
-        }
         if (this._contentSection) {
             this._contentSection.destroy();
             this._contentSection = null;
@@ -267,15 +243,13 @@ export default class TodoExtension extends Extension {
             this._scrollWrapper.destroy();
             this._scrollWrapper = null;
         }
-        if (this._tabBar) {
-            this._tabBar.bar.destroy();
-            this._tabBar = null;
-        }
         if (this._indicator) {
             this._indicator.menu.disconnect(this._openSignal);
             this._indicator.destroy();
             this._indicator = null;
         }
+        this._sidebar = null;
+        this._menu = null;
         this._settings = null;
     }
 
@@ -285,7 +259,7 @@ export default class TodoExtension extends Extension {
                 return;
             }
             this._refreshNotifications(snapshot, path);
-            if (closeInteractions && !this._savedViewPanel.actor) {
+            if (closeInteractions) {
                 this._closeInteractions();
             }
             this._menu.refreshTodoMenu();
@@ -303,14 +277,8 @@ export default class TodoExtension extends Extension {
     }
 
     _closeInteractions() {
-        this._editingIndex = -1;
         this._addingCategory = null;
-        this._addingNewCategory = false;
-        this._renamingCategory = null;
-        this._actionsCategory = null;
-        this._editingTag = null;
-        this._panel.hide();
-        this._savedViewPanel.close();
+        this._choosingAddCategory = false;
     }
 
 }

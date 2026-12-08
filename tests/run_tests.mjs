@@ -536,25 +536,16 @@ function testStaticChecks() {
         'pass popupArgs(menu, \'open\'|\'close\', flag) so the argument '
         + 'matches the Shell (boolean up to 50, {animate} from 51)');
 
-    // The action panel's fade is our own transition, so it has to skip itself
-    // when the user asked for reduced motion — the Shell's own animations do,
-    // and an extension that ignores the setting is an accessibility regression.
-    record('static: the panel fade honours the reduce-motion setting',
-        /(?:const|let)\s+reduceMotion\s*=\s*St\.ReducedMotion\s*!==\s*undefined\s*&&\s*St\.Settings\.get\(\)\.reducedMotion\s*===\s*St\.ReducedMotion\.REDUCE/
-            .test(ui)
-        && /duration:\s*reduceMotion\s*\?\s*0\s*:/.test(ui),
-        'derive the duration from St.Settings.get().reducedMotion === '
-        + 'St.ReducedMotion.REDUCE instead of animating unconditionally, '
-        + 'guarded by St.ReducedMotion !== undefined (the enum only exists '
-        + 'from GNOME 51 on)');
+    record('static: the task section and the editor have a dedicated shared layout',
+        /_taskArea = new St\.Widget\(\{layout_manager: new Clutter\.BinLayout\(\)/.test(ui)
+        && /_taskArea\.add_child\(this\._ext\._scrollWrapper\)/.test(ui),
+        'the Shell grab is released before restoring the popup and its focus');
 
-    // Project rules that must not drift. R3 (docs/roadmap.md §C): shell-version
-    // lists ONLY versions verified by a manual regression run — widening it is a
-    // deliberate act that follows a test, never an optimistic edit.
+    // The static guard checks the declared list. The release journal records
+    // the short Wayland check and applicable additional checks for each version.
     record('static: metadata shell-version is exactly ["46","47","48","49","50","51"]',
         /"shell-version"\s*:\s*\[\s*"46"\s*,\s*"47"\s*,\s*"48"\s*,\s*"49"\s*,\s*"50"\s*,\s*"51"\s*\]/.test(meta),
-        'only verified shell versions may be declared (R3) — each one was '
-        + 'regression-tested in its own VM before being added here');
+        'keep the declared shell-version list aligned with the release test matrix');
     noMatch('static: no opacity in CSS (actor label.opacity is used instead)',
         css, /opacity\s*:/, 'CSS opacity is unreliable on St.Label; use actor opacity');
 
@@ -599,12 +590,7 @@ function testStaticChecks() {
         /^\*\.compiled$/m.test(readFileText('.gitignore')),
         'do not commit schemas/gschemas.compiled — reviewers reject it on every 45+ upload');
 
-    // Faz 6.6: fixed menu width, always-scroll tab bar, fixed checkbox area.
-    // The A1 split moved the strip into tabBar.js, so the guard moves with it
-    // and now also asserts the module itself is clean. The rule is the
-    // invariant, not the old code shape: nothing in tabBar.js may be a
-    // PopupMenu item, and it must attach as a raw actor child of menu.box.
-    const tabBarSrc = readFileText('todo-md@ertugrulsefal.github.com/tabBar.js');
+    const sidebarSrc = readFileText('todo-md@ertugrulsefal.github.com/sidebar.js');
     // Unused imports: the A1 split added three modules and one of them shipped
     // with a dead `PopupMenu` import (the tab-bar guard flagged it by accident).
     // Dead imports are noise a reviewer sees immediately, so check them here.
@@ -634,7 +620,7 @@ function testStaticChecks() {
     // and the menu came up empty). Only a real `Alt+F2 -> r` showed it.
     const KNOWN_BINDINGS = ['St', 'Clutter', 'GLib', 'Gio', 'Pango', 'Atk',
         'Meta', 'Shell', 'Main', 'PanelMenu', 'PopupMenu', 'Storage',
-        'TabBar', 'RowFactory'];
+        'Sidebar', 'RowFactory'];
     const unimported = [];
     for (const rel of SOURCE_FILES) {
         const src = stripComments(readFileText(rel));
@@ -708,7 +694,8 @@ function testStaticChecks() {
     const subObjects = {
         _menu: 'menuView.js', _file: 'fileSync.js', _tasks: 'taskActions.js',
         _panel: 'categoryPanel.js', _dnd: 'dragDrop.js',
-        _rowFactory: 'rowFactory.js', _tabBar: 'tabBar.js',
+        _management: 'managementDialog.js', _savedViewPanel: 'savedViewPanel.js',
+        _rowFactory: 'rowFactory.js', _sidebar: 'sidebar.js',
     };
     const memberNames = src => {
         const names = new Set();
@@ -798,19 +785,12 @@ function testStaticChecks() {
         unusedImports.length === 0,
         unusedImports.join(', ') || 'every import is referenced');
 
-    record('static: the persistent tab bar is a plain actor (NO PopupBaseMenuItem)',
-        // NOTE the namespace dot: the real syntax is
-        // `PopupMenu.PopupBaseMenuItem`. A first version searched for
-        // `PopupMenu(Item|BaseMenuItem)`, which that string does not contain —
-        // the guard passed while the forbidden call sat in the file, and only
-        // mutation testing caught it.
+    record('static: the persistent navigation and layout are plain actors',
         !/(PopupMenu\s*\.\s*Popup\w*MenuItem)|(\bPopupMenuItem\b)|(\baddMenuItem\b)/
-            .test(stripComments(tabBarSrc))
-        && /menuBox\.add_child\(this\.bar\)/.test(tabBarSrc)
-        && /this\._ext\._tabBar\.attach\(menu\.box\)/.test(ui)
-        && /this\._ext\._tabBar\.detach\(menu\.box\)/.test(ui),
-        'menu.box children with a PopupBaseMenuItem _delegate are DESTROYED by '
-        + 'menu.removeAll() (popupMenu.js :827-850) — shell SEGV, 2026-09-26');
+            .test(stripComments(sidebarSrc))
+        && /menu\.box\.add_child\(this\.header\)/.test(ui)
+        && /menu\.box\.add_child\(this\._body\)/.test(ui),
+        'the persistent descendants must survive content section refreshes');
     record('static: schema declares menu-width with a described default',
         /<key name="menu-width" type="i">[\s\S]*?<default>500<\/default>[\s\S]*?<description>[\s\S]+?<\/description>/.test(
             readFileText('todo-md@ertugrulsefal.github.com/schemas/org.gnome.shell.extensions.todo-md.gschema.xml')),
@@ -821,9 +801,10 @@ function testStaticChecks() {
             && !/tab-bar-mode/.test(
                 readFileText('todo-md@ertugrulsefal.github.com/schemas/org.gnome.shell.extensions.todo-md.gschema.xml')),
         'shrink mode and the mode setting were removed (user decision)');
-    record('static: tab bar handles wheel scrolling anywhere (scroll-event)',
-        /scroll-event/.test(ui) && /hadjustment/.test(ui),
-        'wheel over the tab bar scrolls horizontally, not only the scrollbar');
+    record('static: sidebar uses the vertical scroll adjustment',
+        /vscrollbar_policy: St\.PolicyType\.AUTOMATIC/.test(sidebarSrc)
+        && /scroller\.vadjustment/.test(sidebarSrc),
+        'category list overflow must be reachable with native scrolling and key focus');
     record('static: task rows have a fixed-width checkbox area',
         /todo-check/.test(ui) && /todo-check/.test(css)
             && !/setOrnament\(PopupMenu\.Ornament\.CHECK\)/.test(ui),
@@ -832,9 +813,10 @@ function testStaticChecks() {
         /clutter_text\.set_ellipsize\(Pango\.EllipsizeMode\.END\)/.test(ui)
             && !/\.todo-text\s*{[^}]*text-overflow/.test(css),
         'Pango.EllipsizeMode on the Clutter text (verified pattern)');
-    record('static: hscrollbar_policy inside the always-on tab scroller',
-        (ui.match(/hscrollbar_policy:/g) || []).length === 1,
-        'the tab bar is unconditionally horizontally scrollable');
+    record('static: sidebar and tasks have no horizontal scrollbar',
+        /hscrollbar_policy: St\.PolicyType\.NEVER/.test(sidebarSrc)
+        && /hscrollbar_policy: St\.PolicyType\.NEVER/.test(readFileText(`${EXT_DIR}/menuView.js`)),
+        'both panes constrain their contents to the menu width');
 
     // Faz 0.2 / audit D7: comment integrity. These three defects are invisible
     // to `node --check` — a duplicated, unclosed or misattached JSDoc block is
@@ -876,10 +858,9 @@ function testStaticChecks() {
         && /export function prunedColorsForDocument/.test(store),
         'extension.js must delegate: which list is authoritative AND when not '
         + 'to prune at all are both only testable in storage.js');
-    record('static: scroll-mode tab labels use EllipsizeMode.NONE',
-        /EllipsizeMode\.NONE/.test(ui),
-        'St.Label defaults to END (st-label.c :336); an ellipsized label has '
-        + 'a small min width so the scroll cap never engages (user test)');
+    record('static: sidebar labels ellipsize within their rows',
+        /clutter_text\.set_ellipsize\(Pango\.EllipsizeMode\.END\)/.test(sidebarSrc),
+        'long category and filter names must not force a wider sidebar');
     record('static: text actors are width-capped (ellipsize needs constraint)',
         /max-width: \$\{this\._ext\._settings\.get_int\('menu-width'\)\}px/.test(ui)
             && !/max-width:\s*28em/.test(css)
@@ -896,29 +877,18 @@ function testStaticChecks() {
         'hasNoCategories is the deliberate, non-renderSections question; '
         + 'renderSections keeps synthesizing General for the D1 prune');
 
-    // Faz 4: single-interaction invariant — every edit-state reset pairs the
-    // two fields, and opening an edit closes the add entry (the exact bug
-    // fixed in 0ab4e16: _startEditing missed the _addingCategory reset).
-    record('static: every _editingIndex = -1 reset pairs _addingCategory',
-        !/this\._editingIndex = -1;\n(?![ ]*this\._addingCategory)/.test(ui),
-        'reset both fields together (single-interaction rule)');
-    record('static: opening an edit closes the other interactions (_startEditing)',
-        /startEditing\(index\) \{\n\s*this\._ext\._closeInteractions\(\);\n\s*this\._ext\._editingIndex = index;/.test(ui),
-        'an edit replaces any open add entry, rename row or action panel');
+    record('static: task and tag edits use the shared overlay without inline edit state',
+        !/this\._(?:editingIndex|editingTag)\b/.test(ui)
+        && /startEditing\(task, snapshot\)[\s\S]*?this\._ext\._management\.open\(/.test(ui)
+        && /startTagEditing\(task, snapshot, key\)[\s\S]*?management\.open\(/.test(ui),
+        'task and tag forms must have the same ownership and teardown as category and filter forms');
+    record('static: opening the overlay closes inline interactions',
+        /showManagement\(actor\) \{\n\s*this\._ext\._closeInteractions\(\);/.test(ui),
+        'an overlay replaces any quick-add entry or category chooser');
 
-    // Audit D3 + Faz 7: the guards above only ever looked at two of the
-    // fields, so _addingNewCategory could be left open next to an edit — two
-    // focusable entries at once. There are FIVE inline interactions now (task
-    // edit, category add entry, new-category entry, category rename, action
-    // panel), and opening any of them must close the other four. Every opening
-    // path goes through _closeInteractions(), which is also the ONLY place the
-    // fields are reset, so they cannot drift apart.
     const EDIT_STATE = [
-        {field: 'this._editingIndex', closed: '-1'},
         {field: 'this._addingCategory', closed: 'null'},
-        {field: 'this._addingNewCategory', closed: 'false'},
-        {field: 'this._renamingCategory', closed: 'null'},
-        {field: 'this._actionsCategory', closed: 'null'},
+        {field: 'this._choosingAddCategory', closed: 'false'},
     ];
     const uiLines = ui.split('\n');
     const unpaired = [];
@@ -927,7 +897,7 @@ function testStaticChecks() {
             const match = line.match(
                 new RegExp(`^\\s*${field.replace('.', '\\.')} = (.+);$`));
             if (!match || match[1].trim() === closed) continue;
-            // The helper closes all five; _cancelEditing() delegates to it.
+            // The helper closes all interaction fields; _cancelEditing() delegates to it.
             const before = uiLines.slice(i - 2, i).join('\n');
             if (before.includes('this._closeInteractions();')
                 || before.includes('this._cancelEditing();')
@@ -937,53 +907,18 @@ function testStaticChecks() {
             unpaired.push(`line ${i + 1} opens ${field} without closing the others`);
         }
     });
-    record('static: the five interaction fields are opened and closed together',
+    record('static: the interaction fields are opened and closed together',
         unpaired.length === 0,
         unpaired.length ? unpaired.join(' | ')
             : 'at most one inline interaction may be open: every opening path '
-            + 'closes the other four through _closeInteractions()');
-    record('static: one helper resets all five interaction fields',
-        /_closeInteractions\(\) \{\n(\s*this\._(?:editingIndex|addingCategory|addingNewCategory|renamingCategory|actionsCategory) = [^\n]*\n){5}/.test(ui),
-        'the single-interaction invariant is structural: five fields, one reset');
+            + 'closes the other interactions through _closeInteractions()');
+    record('static: one helper resets all interaction fields',
+        /_closeInteractions\(\) \{\n(\s*this\._(?:addingCategory|choosingAddCategory) = [^\n]*\n){2}/.test(ui),
+        'the two quick-add fields reset together');
     record('static: the interaction fields are reset ONLY in that helper',
-        (ui.match(/this\._editingIndex = -1;/g) || []).length === 1
-        && (ui.match(/this\._addingCategory = null;/g) || []).length === 1
-        && (ui.match(/(?:this\._ext\.)?_addingNewCategory = false;/g) || []).length === 2
-        && (ui.match(/this\._renamingCategory = null;/g) || []).length === 1
-        && (ui.match(/this\._actionsCategory = null;/g) || []).length === 1,
-        'a partial reset elsewhere is how two interactions end up open at once; '
-        + 'the one extra _addingNewCategory reset is the D5/N4-guarded success '
-        + 'path of the new-category row');
-
-    // Audit D5: addCategory rejects a name it cannot write as a heading. The UI
-    // must then keep the entry open — closing it first turned Enter into a
-    // dead key with no feedback.
-    //
-    // Both halves are windowed: a global indexOf happily matches an unrelated
-    // `this._addingNewCategory = false;` further down the file (in
-    // _cancelEditing), which is how the first version of this guard passed
-    // against the exact bug it was written for. Line windows, not character
-    // counts — a comment length must not decide whether a guard holds.
-    const addLine = uiLines.findIndex(line => line.includes('const updated = Storage.addCategory'));
-    const rejectLine = uiLines.findIndex((line, i) =>
-        i > addLine && line.includes('if (updated === parsed.raw) {'));
-    const writeLine = uiLines.findIndex((line, i) =>
-        i > rejectLine && line.includes('if (!this._ext._file.commit(updated)) {'));
-    // Windowed on writeLine: a plain findIndex would match the FIRST
-    // `this._addingNewCategory = false;` in the file — the one in enable(),
-    // which is nowhere near this handler.
-    const closeLine = uiLines.findIndex((line, i) =>
-        i > writeLine && line.includes('_addingNewCategory = false;'));
-    record('static: the new-category entry closes only after BOTH guards',
-        addLine !== -1 && rejectLine > addLine && writeLine > rejectLine
-        && closeLine > writeLine
-        && !uiLines.slice(addLine, closeLine)
-            .some(line => line.includes('_addingNewCategory = false;')),
-        'close the entry only AFTER the rejection check (D5) and AFTER the '
-        + 'failed-write check (N4), so a name addCategory refuses — or a file '
-        + 'that cannot be written — leaves the typed text on screen. Order, '
-        + 'not a line count: the first version of this guard used a 12-line '
-        + 'window and a comment block alone could break it.');
+        (ui.match(/this\._addingCategory = null;/g) || []).length === 1
+        && (ui.match(/this\._choosingAddCategory = false;/g) || []).length === 1,
+        'the inline task state resets together');
 
     // Audit N4: the two handlers that can lose TYPED INPUT must check the write
     // result. Discovered by mutation testing: reverting either check kept the
@@ -1011,160 +946,64 @@ function testStaticChecks() {
         && body.indexOf('commitDraft(updated, snapshot)')
             < body.indexOf('this._ext._closeInteractions();');
     const addBody = handlerBody('addTask(text, category, snapshot, request) {');
-    const editBody = handlerBody('finishEditing(text, task, snapshot, request) {');
+    const editBody = handlerBody('finishEditing(text, task, snapshot, request, key) {');
     record('static: _addTask keeps the typed task when the write fails',
         checksDraftWrite(addBody),
         'a failed write must return BEFORE the inline entry closes, or the '
         + 'text the user typed is gone with no message');
 
     record('static: _finishEditing keeps the edited text when the write fails',
-        checksDraftWrite(editBody),
+        editBody !== null
+        && /commitDraft\(updated, snapshot\)\);\n\s*if \(error\) \{\n\s*return \{error\};/.test(editBody)
+        && editBody.indexOf('commitDraft(updated, snapshot)') < editBody.indexOf('return {returnTo:'),
         'same rule for the edit commit: the old text stays on disk, the new one '
         + 'stays on screen');
 
-    // ---- Faz 7: category action panel (approved design H) ----------------
-    //
-    // The panel is a PopupSubMenu — the shell's own inline expander — attached
-    // to the content flow as a PLAIN actor. A PopupBaseMenuItem there would be
-    // destroyed by contentSection.removeAll() (popupMenu.js :827-850), the
-    // exact shape of the 2026-09-26 SEGV.
-    record('static: the action panel is a PopupSubMenu, never a menu item',
-        /new PopupMenu\.PopupSubMenu\(/.test(ui)
-        && /this\._ext\._actions\.box\.add_child\(item\.actor\)/.test(ui)
-        && !/PopupSubMenuMenuItem/.test(ui)
-        && !/this\._ext\._actions\.addMenuItem\(/.test(ui),
-        'addMenuItem() also wires activate -> itemActivated(), which closes the '
-        + 'menu on the FIRST click (popupMenu.js :694-701) — the two-step delete '
-        + 'needs the panel to survive it, so the items are added directly');
+    const dialogSrc = readFileText(`${EXT_DIR}/managementDialog.js`);
+    const categorySrc = readFileText(`${EXT_DIR}/categoryPanel.js`);
+    record('static: management stays in the task area with an actor-mode blur',
+        !/new ModalDialog\(/.test(dialogSrc)
+        && /_taskArea\.add_child\(actor\)/.test(ui)
+        && /_scrollWrapper\.add_effect_with_name\(BLUR_NAME/.test(dialogSrc)
+        && /mode: Shell\.BlurMode\.ACTOR/.test(dialogSrc)
+        && /_scrollWrapper\.remove_effect_by_name\(BLUR_NAME/.test(dialogSrc)
+        && /this\._management\.destroy\(\)/.test(ui),
+        'the editor and blur belong to task-area actors and leave the panel open');
 
-    record('static: the header actions button replaced the per-category +',
-        /accessible_name: `Actions for \$\{categoryName\}`/.test(ui)
-        && /view-more-symbolic/.test(ui)
-        && !/accessible_name: `Add task to/.test(ui),
-        'Faz 7: one entry point per category — adding a task is the panel\'s '
-        + 'first entry, not a second button next to it');
+    record('static: the selected category action is in the sidebar',
+        /this\._updateSelection\(button, `Actions for \$\{category/.test(sidebarSrc)
+        && /this\._addActions\(button\.get_parent\(\), actionName, activate\)/.test(sidebarSrc)
+        && /view-more-symbolic/.test(sidebarSrc),
+        'category management belongs to the selected navigation row');
+    record('static: right-click on a category opens the same dialog',
+        /event\.get_button\(\) !== 3[\s\S]{0,160}?onCategoryContext\(name\);\s*return Clutter\.EVENT_STOP;/.test(sidebarSrc),
+        'left click selects and right click opens category management');
+    record('static: the task content has no category management trigger',
+        !/header\.connect\('button-press-event'/.test(ui),
+        'category management is reached through the sidebar');
 
-    // Windowed on the handler body: /return Clutter\.EVENT_STOP;/ alone also
-    // matches every inline-entry handler in the file, so the mutation that
-    // turned this one into EVENT_PROPAGATE stayed green (mutation-tested).
-    const tabActionsBody = handlerBody('_connectActions(button, categoryName, onActions) {');
-    record('static: right-click on a tab opens the same panel (practical trigger)',
-        /event\.get_button\(\) !== 3/.test(ui)
-        && /onActions\(categoryName\);/.test(ui)
-        && tabActionsBody !== null
-        && /return Clutter\.EVENT_STOP;/.test(tabActionsBody),
-        'the tab keeps its left-click selection (St.Button default mask is '
-        + 'BUTTON1) and the press stops at the tab (EVENT_STOP halts the '
-        + 'scene-graph propagation, Clutter.Actor docs)');
+    const saveCategory = handlerBody('_save(base, categoryName, name, color, oldColor) {') ?? '';
+    const deleteCategory = handlerBody('_delete(base, name) {') ?? '';
+    const writeCategory = handlerBody('_write(base, updated) {') ?? '';
+    record('static: category writes are guarded before changing settings',
+        /commitDraft\(updated, base\)/.test(writeCategory)
+        && [saveCategory, deleteCategory].every(body =>
+            body.includes('const error = this._write(base, updated);')
+            && body.indexOf('this._setColors(') > body.indexOf('if (error)')),
+        'file failure or a stale draft must not mutate category settings');
+    record('static: category rename updates selection before settings',
+        saveCategory.indexOf('this._ext._activeCategory = name;') >= 0
+        && saveCategory.indexOf('this._setColors(') > saveCategory.indexOf('this._ext._activeCategory = name;')
+        && saveCategory.indexOf('renameSavedViewCategory(') > saveCategory.indexOf('this._setColors('),
+        'synchronous settings refreshes must see the new file and selection');
 
-    record('static: the panel sourceActor is a menu item (Left-key path)',
-        /this\._ext\._actions\.sourceActor = header;/.test(ui),
-        'PopupSubMenu\'s own Left-key handler dereferences '
-        + 'sourceActor._delegate.active (popupMenu.js :1160-1164)');
-
-    // L-018: the file is the source of truth, the colour map follows it. Both
-    // Faz 7 mutations must write the file BEFORE touching the settings map.
-    const deleteWrite = uiLines.findIndex(l => l.includes('Storage.deleteCategory('));
-    const deleteFile = uiLines.findIndex((l, i) => i > deleteWrite
-        && l.includes('this._ext._file.commit(updated)'));
-    const deleteColour = uiLines.findIndex((l, i) => i > deleteFile
-        && l.includes("set_value('category-colors'"));
-    record('static: deleting writes the file before dropping the colour (L-018)',
-        deleteWrite !== -1 && deleteFile > deleteWrite && deleteColour > deleteFile,
-        'changed::category-colors fires synchronously; the map must follow the '
-        + 'file, never lead it');
-
-    const renameWrite = uiLines.findIndex(l => l.includes('Storage.renameCategory('));
-    const renameFile = uiLines.findIndex((l, i) => i > renameWrite
-        && l.includes("this._ext._file.commitDraft(updated, parsed) !== 'saved'"));
-    const renameColour = uiLines.findIndex((l, i) => i > renameFile
-        && l.includes('moveCategoryColor('));
-    const renameView = uiLines.findIndex(l => l.includes('renameSavedViewCategory(this._ext._settings'));
-    record('static: renaming writes the file before moving the colour (L-018)',
-        renameWrite !== -1 && renameFile > renameWrite && renameColour > renameFile,
-        'same order as the new-category flow: file first, then the map');
-    record('static: category rename migrates saved views after a guarded file write',
-        renameWrite !== -1 && renameFile > renameWrite && renameView > renameColour,
-        'the view filter and category colours must only follow a successful file rename');
-
-    // Found by the user in the first manual test of this panel: renaming from
-    // a category tab threw them back to 'All'. set_value fires
-    // changed::category-colors SYNCHRONOUSLY (L-018), and that refresh drops an
-    // active category the file no longer has — so the new name has to be in
-    // place BEFORE the colour write.
-    const renameActive = uiLines.findIndex((l, i) => i > renameWrite
-        && l.includes('this._ext._activeCategory = name;'));
-    const renameSet = uiLines.findIndex((l, i) => i > renameFile
-        && l.includes("set_value('category-colors'"));
-    record('static: renaming keeps the active tab (order vs the sync signal)',
-        renameActive !== -1 && renameSet !== -1 && renameActive < renameSet,
-        'the active category must be renamed before the colour write, or the '
-        + 'synchronous refresh drops it and the menu falls back to All');
-
-    record('static: right-click on a category header row opens the panel',
-        /header\.connect\('button-press-event', \(_actor, event\) => \{\n\s*if \(event\.get_button\(\) !== 3\) \{\n\s*return Clutter\.EVENT_PROPAGATE;\n\s*\}\n\s*this\._ext\._panel\.toggleActions\(categoryName\);\n\s*return Clutter\.EVENT_STOP;/.test(ui),
-        'the category NAME row is the practical trigger inside the menu, '
-        + 'matching the tab right-click');
-
-    // Both conditions are matched WITH their `if`, so disabling either check
-    // (`if (false && ...)`) is caught — mutation-tested: the call alone stayed
-    // green while the guard was effectively off.
-    record('static: the panel actor is detached on every refresh',
-        /if \(this\._ext\._actions\.actor\.get_parent\(\)\) \{\n\s*this\._ext\._actions\.actor\.get_parent\(\)\.remove_child\(this\._ext\._actions\.actor\);\n\s*\}/.test(ui),
-        'the panel is untracked by removeAll(): without an unconditional detach '
-        + 'a stale copy would stack up on every refresh');
-    record('static: the panel is destroyed in disable()',
-        /if \(this\._actions\) \{\n\s*this\._actions\.destroy\(\);/.test(ui),
-        'its Main.sessionMode connection must be dropped when the extension is '
-        + 'disabled (guidelines: remove what you added)');
-
-    // ---- Faz 8: the in-menu colour picker --------------------------------
-    //
-    // The picker is a panel SUB-STATE (a row inside the PopupSubMenu), not a
-    // sixth interaction field: the five-field invariant stays intact and
-    // _hideActionsPanel() resets it right next to the delete arm.
-    const colorPickerBody = handlerBody('makeColorRow() {');
-    const applyColorBody = handlerBody('applyColor(hex) {');
-    record('static: Change color is active and opens the picker',
-        /const colorItem = new PopupMenu\.PopupMenuItem\('Change color'\);\n\s*colorItem\.connect\('activate', \(\) => this\.openColorPicker\(\)\)/.test(ui)
-        && !/colorItem\.setSensitive\(false\)/.test(ui),
-        'Faz 8 turned the placeholder entry on; the picker opens INSIDE the panel');
-
-    record('static: the picker is a panel sub-state, reset with the panel',
-        /hide\(\) \{\n\s*this\.resetDeleteConfirm\(\);\n\s*if \(this\._ext\._colorPickerOpen\) \{/.test(ui),
-        'the picker row and the delete arm are reset in one place, so the '
-        + 'five-field single-interaction invariant does not grow');
-
-    record('static: every swatch is named for a screen reader',
-        colorPickerBody !== null
-        && (colorPickerBody.match(/accessible_name:/g) || []).length === 2
-        && /Storage\.CATEGORY_PALETTE_NAMES\[i\]/.test(colorPickerBody),
-        'an icon-only button without accessible_name is announced as just '
-        + '"button" (audit D8); the palette and its names cannot drift apart');
-
-    // The palette lives in storage.js only: a second copy of those hexes in the
-    // UI layer is exactly how the prefs palette and the menu picker would
-    // diverge. storage.js is excluded from this half on purpose — it is the
-    // source.
     const uiNoStore = uiNames.filter(name => name !== 'storage.js')
         .map(name => readFileText(`${EXT_DIR}/${name}`)).join('\n');
-    record('static: the palette hexes live in storage.js only',
+    record('static: category swatches use the shared palette and names',
         Storage.CATEGORY_PALETTE.every(hex => !uiNoStore.includes(hex))
-        && /Storage\.CATEGORY_PALETTE\.forEach/.test(ui),
-        'the UI iterates Storage.CATEGORY_PALETTE; hardcoding a hex would let '
-        + 'the picker and the auto-assignment drift apart');
-
-    // L-018 EXCEPTION, pinned so nobody "fixes" it later: a colour lives in
-    // GSettings only, so this path must NOT write the file first — there is
-    // nothing to write, and the map IS the source of truth here.
-    record('static: applying a colour writes the map and never the file',
-        applyColorBody !== null
-        && /set_value\('category-colors'/.test(applyColorBody)
-        && /Storage\.setCategoryColor\(/.test(applyColorBody)
-        && /Storage\.removeCategoryColor\(/.test(applyColorBody)
-        && !/writeTodo/.test(applyColorBody),
-        'the colour map is the source of truth for colours (L-018 covers '
-        + 'file-backed state only)');
+        && /\.\.\.Storage\.CATEGORY_PALETTE/.test(categorySrc)
+        && /accessible_name:[\s\S]{0,180}?Storage\.CATEGORY_PALETTE_NAMES\[index\]/.test(categorySrc),
+        'the palette, screen reader names and auto-assignment share their source');
 
     // --- Theme-aware colours (B2/B3) ---------------------------------------
     // St's stylesheet grammar has no `currentColor` (verified against libst),
@@ -1215,18 +1054,17 @@ function testStaticChecks() {
         'a scheme falling back to the mid-grey fallback is only half a fix');
 
     record('static: the picker rings the colour the category actually has',
-        /markSelectedSwatch\(\) \{[\s\S]{0,400}?Storage\.categoryColorHex\(\s*this\._ext\._actionsCategory, colors\)/.test(ui)
-        && /button\.set_checked\(hex === current\)/.test(ui),
+        /Storage\.categoryColorHex\(categoryName, this\._colors\(\)\)/.test(categorySrc)
+        && /button\.set_checked\(color === selected\)/.test(categorySrc),
         'the picker must show the current colour, not just offer choices');
 
     // Audit D8: an icon-only button with no accessible_name is announced as
-    // just "button". The tab buttons carry visible text, so they are exempt.
+    // just "button".
     const iconButtons = (ui.match(/new St\.Button\(\{/g) || []).length;
     // Rewritten after the A1 split: counting "6 named / 8 buttons" was tied to
     // one file and to a fixed shape, so moving one button broke it while
     // measuring nothing. The rule is now per-button: every St.Button is either
-    // named with accessible_name, or a .todo-tab whose label is set immediately
-    // after construction (a visible text label is its accessible name).
+    // named with accessible_name.
     const buttonBlocks = (src) => {
         // Scan the COMMENT-STRIPPED text end to end: matching on the original
         // and slicing from it would mix two coordinate systems (the first
@@ -1250,7 +1088,7 @@ function testStaticChecks() {
     };
     const buttons = buttonBlocks(ui);
     const unnamed = buttons.filter(block =>
-        !/accessible_name:/.test(block) && !/todo-tab button/.test(block));
+        !/accessible_name:/.test(block));
     record('static: every button is named or carries a visible label',
         buttons.length >= 7 && unnamed.length === 0,
         `${unnamed.length} unnamed of ${buttons.length}; an icon-only button `
@@ -2667,6 +2505,24 @@ async function testFileSyncDraft() {
         record('draft: a still-missing file can receive its first task',
             todo.commitDraft(draft, todo.read()) === 'saved'
             && readTodoSync(path).raw === draft, '');
+
+        todo.noteShown();
+        let repeatedContent = false;
+        todo.load(() => {
+            repeatedContent = true;
+        });
+        todo.noteShown(); // A menu interaction renders while the monitor read is pending.
+        await new Promise(resolve => {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+                if (todo.pending) {
+                    return GLib.SOURCE_CONTINUE;
+                }
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        record('fileSync: rendering during a read does not re-emit identical content',
+            !repeatedContent && todo.read().raw === draft, '');
     } finally {
         GLib.unlink(path);
         GLib.rmdir(dir);

@@ -1,5 +1,4 @@
 import Clutter from 'gi://Clutter';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {CheckBox} from 'resource:///org/gnome/shell/ui/checkBox.js';
@@ -47,124 +46,40 @@ export class SavedViewPanel {
         this.actor = null;
     }
 
-    close() {
-        if (this._focusSignal) {
-            global.stage.disconnect(this._focusSignal);
-            this._focusSignal = 0;
-        }
-        this.actor?.destroy();
-        this.actor = null;
-        this._firstFocus = null;
-        this._entry = null;
-        this._error = null;
-        this._choices = null;
-        this._categoryTrigger = null;
-        this._categoryChoices = null;
-        this._categoryNames = undefined;
-        this._draft = null;
-        this._base = null;
-        this._manager = null;
-        this._managerRows = null;
-        this._managerList = null;
-    }
-
     _viewById(id) {
         return readSavedViews(this._ext._settings).find(view => view.id === id);
     }
 
-    toggleActions() {
-        const wasOpen = this.actor !== null;
-        this._ext._closeInteractions();
-        if (wasOpen) {
-            this._cancel();
+    open(id = null) {
+        if (this._ext._management.actor) {
             return;
         }
-        this.actor = column('todo-view-panel');
-        this._firstFocus = makeViewPanelButton('New view…', () => this._openEditor());
-        this.actor.add_child(this._firstFocus);
-        this._manager = column('todo-view-options');
-        this._managerRows = new Map();
-        this.actor.add_child(this._manager);
-        this._ext._menu.refreshTodoMenu();
-    }
-
-    _updateManager(views) {
-        const list = JSON.stringify(views.map(({id, name}) => [id, name]));
-        if (list === this._managerList) {
+        const view = id === null ? null : this._viewById(id);
+        if (id !== null && !view) {
             return;
         }
-        this._managerList = list;
-        const focused = global.stage.get_key_focus();
-        let focusId;
-        let focusAction;
-        for (const [id, actions] of this._managerRows) {
-            const index = actions.indexOf(focused);
-            if (index !== -1) {
-                focusId = id;
-                focusAction = index;
-                break;
-            }
-        }
-        this._manager.destroy_all_children();
-        this._managerRows.clear();
-        for (const {id, name} of views) {
-            const row = new St.BoxLayout({style_class: 'todo-editor-actions'});
-            const label = new St.Label({
-                text: name,
-                x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
-            const edit = makeViewPanelButton('Edit', () => {
-                const current = this._viewById(id);
-                if (current) {
-                    this._openEditor(current);
-                }
-            }, `Edit view: ${name}`);
-            const remove = makeViewPanelButton('Delete', () => {
-                const current = this._viewById(id);
-                if (current) {
-                    this._confirmDelete(current);
-                }
-            }, `Delete view: ${name}`);
-            row.add_child(label);
-            row.add_child(edit);
-            row.add_child(remove);
-            this._manager.add_child(row);
-            this._managerRows.set(id, [edit, remove]);
-        }
-        if (focusId !== undefined) {
-            (this._managerRows.get(focusId)?.[focusAction] ?? this._firstFocus).grab_key_focus();
-        }
-    }
-
-    _cancel() {
-        this.close();
-        this._ext._menu.refreshTodoMenu();
-        this._ext._tabBar.viewsButton.grab_key_focus();
-    }
-
-    _openEditor(view = null) {
-        this.close();
-        this.actor = column('todo-view-panel');
+        this.actor = column('todo-management-form');
+        this.actor.connect('destroy', () => {
+            this.actor = null;
+            this._entry = null;
+            this._categoryTrigger = null;
+            this._categoryChoices = null;
+            this._categoryNames = undefined;
+            this._choices = null;
+            this._draft = null;
+            this._base = null;
+        });
         this._base = view;
         this._draft = {...(view ?? SAVED_VIEW_DEFAULTS)};
         this._entry = new St.Entry({
             text: view?.name ?? '',
-            hint_text: 'View name',
-            accessible_name: 'View name',
+            hint_text: 'Filter name',
+            accessible_name: 'Filter name',
             style_class: 'todo-edit-entry',
             x_expand: true,
         });
-        this._entry.connect('key-release-event', (_entry, event) => {
-            if (event.get_key_symbol() !== Clutter.KEY_Return) {
-                return Clutter.EVENT_PROPAGATE;
-            }
-            this._save();
-            return Clutter.EVENT_STOP;
-        });
+        this.actor.add_child(new St.Label({text: 'Name'}));
         this.actor.add_child(this._entry);
-        this._firstFocus = this._entry;
         this._choices = [];
         [this._categoryTrigger, this._categoryChoices] = this._makeGroup('Categories');
         for (const [field, title, context, options] of FILTERS) {
@@ -178,8 +93,19 @@ export class SavedViewPanel {
             stars.set_checked(this._draft.starredFirst);
         });
         this.actor.add_child(stars);
-        this._addActions('Save view', () => this._save());
-        this._ext._menu.refreshTodoMenu();
+        this.updateCategories(this._ext._menu.categoryNames());
+        this._ext._management.open({
+            title: view ? `Edit filter · ${view.name}` : 'New filter',
+            form: this.actor,
+            entry: this._entry,
+            origin: view ? 'filter-action' : 'filter-create',
+            target: view ? {filter: view.id} : null,
+            isDirty: () => this._entry.get_text() !== (view?.name ?? '')
+                || JSON.stringify(this._draft) !== JSON.stringify(view ?? SAVED_VIEW_DEFAULTS),
+            save: () => this._save(),
+            remove: view ? () => this._remove() : null,
+            prompt: view ? `Delete “${view.name}”?` : null,
+        });
     }
 
     _makeGroup(label) {
@@ -222,8 +148,8 @@ export class SavedViewPanel {
         showValue(this._draft[field]);
     }
 
-    _updateCategoryChoices(names) {
-        if (JSON.stringify(this._categoryNames) === JSON.stringify(names)) {
+    updateCategories(names) {
+        if (!this.actor || JSON.stringify(this._categoryNames) === JSON.stringify(names)) {
             return;
         }
         this._categoryNames = names;
@@ -267,95 +193,28 @@ export class SavedViewPanel {
         this._categoryTrigger.accessible_name = `Categories: ${summary}`;
     }
 
-    _addActions(label, activate) {
-        this._error = new St.Label({style_class: 'todo-editor-message'});
-        this._error.clutter_text.set_line_wrap(true);
-        this._error.hide();
-        this.actor.add_child(this._error);
-        const actions = new St.BoxLayout({style_class: 'todo-editor-actions'});
-        const cancel = makeViewPanelButton('Cancel', () => this._cancel());
-        actions.add_child(makeViewPanelButton(label, activate));
-        actions.add_child(cancel);
-        this.actor.add_child(actions);
-        return cancel;
-    }
-
-    _showError(text) {
-        this._error.set_text(text);
-        this._error.show();
+    _baseChanged() {
+        return this._base &&
+            JSON.stringify(this._base) !== JSON.stringify(this._viewById(this._base.id));
     }
 
     _save() {
-        if (this._base && JSON.stringify(this._base) !== JSON.stringify(this._viewById(this._base.id))) {
-            this._showError('This view changed. Reopen the editor and try again.');
-            return;
+        if (this._baseChanged()) {
+            return {error: 'This filter changed. Reopen the editor and try again.'};
         }
         const {view, error} = saveSavedView(this._ext._settings,
             {...this._draft, name: this._entry.get_text()});
-        if (error) {
-            this._showError(error);
-            return;
-        }
-        if (!this._base || view.id === this._ext._activeViewId) {
-            this._ext._menu.switchToSavedView(view.id);
-        } else {
-            this._cancel();
-        }
+        return error ? {error}
+            : {returnTo: {category: null, filter: view.id, focus: this._base ? 'filter-action' : 'selection'}};
     }
 
-    _confirmDelete(view) {
-        this.close();
-        this.actor = column('todo-view-panel');
-        const prompt = new St.Label({text: `Delete “${view.name}”?`});
-        prompt.clutter_text.set_line_wrap(true);
-        this.actor.add_child(prompt);
-        this._firstFocus = this._addActions('Delete view', () => {
-            if (this._viewById(view.id)?.name !== view.name) {
-                this._showError('This view changed. Reopen the manager and try again.');
-                return;
-            }
-            const wasActive = view.id === this._ext._activeViewId;
-            if (!deleteSavedView(this._ext._settings, view.id)) {
-                this._showError('Could not delete the view.');
-                return;
-            }
-            if (wasActive) {
-                this._ext._menu.switchTo(null, true);
-            } else {
-                this._cancel();
-            }
-        });
-        this._ext._menu.refreshTodoMenu();
-    }
-
-    show(content, scroll, categories, views) {
-        if (this._manager) {
-            this._updateManager(views);
+    _remove() {
+        if (this._baseChanged()) {
+            return {error: 'This filter changed. Reopen the editor and try again.'};
         }
-        if (this._draft) {
-            this._updateCategoryChoices(categories);
+        if (!deleteSavedView(this._ext._settings, this._base.id)) {
+            return {error: 'Could not delete the filter.'};
         }
-        if (!this.actor.get_parent()) {
-            content.box.add_child(this.actor);
-            scroll.vadjustment.value = scroll.vadjustment.lower;
-            this._firstFocus.grab_key_focus();
-            this._focusSignal = global.stage.connect('notify::key-focus', () => {
-                const focused = global.stage.get_key_focus();
-                if (!focused || !this.actor.contains(focused)) {
-                    return;
-                }
-                const adjustment = scroll.vadjustment;
-                let top = 0;
-                for (let actor = focused; actor !== scroll; actor = actor.get_parent()) {
-                    top += actor.get_allocation_box().y1;
-                }
-                const bottom = top + focused.get_height();
-                if (top < adjustment.value) {
-                    adjustment.value = top;
-                } else if (bottom > adjustment.value + adjustment.page_size) {
-                    adjustment.value = bottom - adjustment.page_size;
-                }
-            });
-        }
+        return {returnTo: {category: null, filter: null, focus: 'selection'}};
     }
 }

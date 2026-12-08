@@ -28,6 +28,10 @@ export class TodoFile {
         return this._readCancellable !== null;
     }
 
+    get waitingForContent() {
+        return this.pending && this._lastWritten === null;
+    }
+
     _resolved() {
         return Storage.resolveTodoPath(this._path());
     }
@@ -94,8 +98,10 @@ export class TodoFile {
 
     // Snapshot the shown content so the monitor can drop our own writes.
     noteShown() {
-        this._lastWritten =
-            this._readOk && !this.pending ? this._raw : null;
+        // A pending read still displays the previous snapshot.
+        if (!this.pending) {
+            this._lastWritten = this._readOk ? this._raw : null;
+        }
     }
 
     clear() {

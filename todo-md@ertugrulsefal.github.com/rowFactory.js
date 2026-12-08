@@ -88,7 +88,7 @@ export function capWidth(actor, menuWidth) {
 // Callbacks are injected; this module keeps no extension state.
 export class RowFactory {
     constructor({menuWidth, onToggle, onToggleStar, onEdit, onEditTag, onDelete, onMove, onDragBegin,
-        onDragEnd, onDrop, onAddTask, onFinishEditing, onCancelEditing}) {
+        onDragEnd, onDrop, onAddTask}) {
         this._menuWidth = menuWidth;
         this._onToggle = onToggle;
         this._onToggleStar = onToggleStar;
@@ -100,8 +100,6 @@ export class RowFactory {
         this._onDragEnd = onDragEnd;
         this._onDrop = onDrop;
         this._onAddTask = onAddTask;
-        this._onFinishEditing = onFinishEditing;
-        this._onCancelEditing = onCancelEditing;
     }
 
     // The drag handle is an St.Button: it consumes press/release, so a click on
@@ -112,6 +110,7 @@ export class RowFactory {
         // The Shell hands back actors during a drag, so the row carries its identity.
         row._todoIndex = index;
         row._todoCategory = categoryName;
+        row._todoRaw = task.raw;
         const details = [
             ['start', dateLabel(task, 'start')],
             ['due', dateLabel(task, 'due')],
@@ -119,7 +118,7 @@ export class RowFactory {
             ['repeat', getTaskRepeatSummary(task.raw)],
         ].filter(([, text]) => text !== null);
         const categoryHint = inSavedView ? `Category: ${categoryName || 'Unnamed category'}` : '';
-        const firstLine = this.makeTagLines(row, details, task, snapshot, categoryHint);
+        const {lines, firstLine, buttons} = this.makeTagLines(row, details, task, snapshot, categoryHint);
         const label = new St.Label({
             text: task.text,
             style_class: task.done ? 'todo-text todo-done' : 'todo-text',
@@ -162,42 +161,83 @@ export class RowFactory {
             label.opacity = 153;
         }
 
+        const actions = new St.BoxLayout({style_class: 'todo-editor-actions',
+            x_align: Clutter.ActorAlign.END, visible: false});
+        const confirmation = new St.BoxLayout({style_class: 'todo-editor-actions',
+            x_align: Clutter.ActorAlign.END, visible: false});
+        const overflow = new St.Button({
+            style_class: 'todo-icon-button button',
+            accessible_name: 'Task actions',
+            can_focus: true,
+            child: new St.Icon({
+                icon_name: 'view-more-symbolic',
+                style_class: 'system-status-icon todo-more-icon',
+            }),
+        });
+        const confirmDelete = editorButton('Delete', () => this._onDelete(index, snapshot),
+            'Confirm delete task');
+        const cancelDelete = editorButton('Cancel', () => {
+            confirmation.hide();
+            actions.show();
+            delBtn.grab_key_focus();
+        }, 'Cancel task deletion');
+        confirmation.add_child(confirmDelete);
+        confirmation.add_child(cancelDelete);
+        overflow.connect('clicked', () => {
+            const opening = !actions.visible && !confirmation.visible;
+            confirmation.hide();
+            actions.visible = opening;
+            (opening ? editBtn : overflow).grab_key_focus();
+        });
         const delBtn = new St.Button({
             style_class: 'todo-icon-button button',
             accessible_name: 'Delete task',
+            can_focus: true,
             child: new St.Icon({
                 icon_name: 'user-trash-symbolic',
                 style_class: 'system-status-icon',
             }),
         });
         delBtn.connect('clicked', () => {
-            this._onDelete(index, snapshot);
+            actions.hide();
+            confirmation.show();
+            cancelDelete.grab_key_focus();
         });
 
         const editBtn = new St.Button({
             style_class: 'todo-icon-button button',
             accessible_name: 'Edit task',
+            can_focus: true,
             child: new St.Icon({
                 icon_name: 'document-edit-symbolic',
                 style_class: 'system-status-icon',
             }),
         });
         editBtn.connect('clicked', () => {
-            this._onEdit(index);
+            this._onEdit(task, snapshot);
         });
 
         // x_expand (not GTK's hexpand) so the buttons pin right.
         label.set_x_expand(true);
         label.set_x_align(Clutter.ActorAlign.START);
-        editBtn.set_x_align(Clutter.ActorAlign.END);
-        delBtn.set_x_align(Clutter.ActorAlign.END);
-
         firstLine.add_child(label);
-        firstLine.add_child(editBtn);
-        firstLine.add_child(delBtn);
+        const star = this.makeStarButton(task, snapshot);
+        firstLine.add_child(star);
+        firstLine.add_child(overflow);
+        actions.add_child(editBtn);
+        actions.add_child(delBtn);
+        const actionButtons = [editBtn, delBtn];
         if (!inSavedView) {
-            this._enableReorder(row, firstLine, index, categoryName, snapshot);
+            actionButtons.push(this._enableReorder(row, actions, index, categoryName, snapshot));
         }
+        lines.add_child(actions);
+        lines.add_child(confirmation);
+
+        this._connectTaskFocus(row, [...buttons, star, overflow, ...actionButtons, confirmDelete, cancelDelete]);
+        row._todoRestoreEditorFocus = key => {
+            const position = details.findIndex(([tag]) => key === tag);
+            (buttons[position] ?? overflow).grab_key_focus();
+        };
 
         row.connect('activate', () => {
             this._onToggle(index, snapshot);
@@ -205,7 +245,7 @@ export class RowFactory {
         return row;
     }
 
-    _enableReorder(row, firstLine, index, categoryName, snapshot) {
+    _enableReorder(row, actions, index, categoryName, snapshot) {
         const handle = new St.Button({
             style_class: 'todo-icon-button todo-drag-handle button',
             accessible_name: 'Reorder task',
@@ -222,7 +262,7 @@ export class RowFactory {
         const draggable = DND.makeDraggable(handle);
         draggable.connect('drag-begin', () => this._onDragBegin(index, categoryName, snapshot));
         draggable.connect('drag-end', () => this._onDragEnd());
-        firstLine.add_child(handle);
+        actions.add_child(handle);
 
         // true lets the Shell finish the drag (destroy the drag actor, pop the
         // modal grab, emit drag-end); false snaps the row back.
@@ -241,10 +281,11 @@ export class RowFactory {
                 symbol === Clutter.KEY_Up ? 'up' : 'down', snapshot);
             return Clutter.EVENT_STOP;
         });
+        return handle;
     }
 
     makeTagLines(row, details, task, snapshot, categoryHint) {
-        const lines = new St.BoxLayout({x_expand: true});
+        const lines = new St.BoxLayout({x_expand: true, style_class: 'todo-task-details'});
         setVerticalOrientation(lines, Clutter.Orientation.VERTICAL);
         const firstLine = new St.BoxLayout({style_class: 'todo-task-first-line'});
         lines.add_child(firstLine);
@@ -252,32 +293,29 @@ export class RowFactory {
             const detail = this.makeEditorLabel(text);
             const button = new St.Button({
                 child: detail,
-                style_class: 'todo-task-tag',
+                style_class: `todo-task-tag todo-tag-${key}`,
                 x_align: Clutter.ActorAlign.START,
                 can_focus: true,
                 accessible_name: `Edit ${TAG_LABELS[key].toLowerCase()}: ${text}`,
             });
-            button.connect('clicked', () => this._onEditTag(task.index, snapshot, key));
+            button.connect('clicked', () => this._onEditTag(task, snapshot, key));
             return button;
         });
-        const secondLine = new St.BoxLayout({style_class: 'todo-task-details'});
-        const star = this.makeStarButton(task, snapshot);
-        const firstTag = buttons[0];
-        if (firstTag) {
-            firstTag.set_x_expand(true);
-            secondLine.add_child(firstTag);
-        } else {
-            secondLine.set_x_align(Clutter.ActorAlign.END);
-        }
-        secondLine.add_child(star);
-        lines.add_child(secondLine);
-        for (const button of buttons.slice(1)) {
+        for (const button of buttons) {
             lines.add_child(button);
         }
         if (categoryHint) {
             lines.add_child(this.makeEditorLabel(categoryHint, 'todo-view-row-category'));
         }
-        buttons.splice(firstTag ? 1 : 0, 0, star);
+        row.add_child(lines);
+        // Atk.Action exposes a different set_description on some row accessibles.
+        Atk.Object.prototype.set_description.call(row.get_accessible(), [
+            ...details.map(([, text]) => text), categoryHint,
+        ].filter(Boolean).join('. '));
+        return {lines, firstLine, buttons};
+    }
+
+    _connectTaskFocus(row, buttons) {
         // St skips the children of a widget that is itself focusable.
         const modifiers = Clutter.ModifierType.MODIFIER_MASK
             & ~(Clutter.ModifierType.LOCK_MASK | Clutter.ModifierType.MOD2_MASK);
@@ -297,10 +335,10 @@ export class RowFactory {
                     || (key === Clutter.KEY_ISO_Left_Tab
                         && (state === 0 || state === Clutter.ModifierType.SHIFT_MASK));
                 if (backwards) {
-                    (buttons[index - 1] ?? row).grab_key_focus();
+                    (buttons.slice(0, index).findLast(actor => actor.mapped) ?? row).grab_key_focus();
                     return Clutter.EVENT_STOP;
                 }
-                const next = buttons[index + 1];
+                const next = buttons.slice(index + 1).find(actor => actor.mapped);
                 if (key === Clutter.KEY_Tab && state === 0 && next) {
                     next.grab_key_focus();
                     return Clutter.EVENT_STOP;
@@ -308,11 +346,6 @@ export class RowFactory {
                 return Clutter.EVENT_PROPAGATE;
             });
         }
-        row.add_child(lines);
-        row.get_accessible().set_description([
-            ...details.map(([, text]) => text), categoryHint,
-        ].filter(Boolean).join('. '));
-        return firstLine;
     }
 
     makeStarButton(task, snapshot) {
@@ -339,17 +372,6 @@ export class RowFactory {
     // Cap to menu-width: typing must not widen the menu.
     capWidth(actor) {
         capWidth(actor, this._menuWidth);
-    }
-
-    makeEditor() {
-        const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false});
-        const box = new St.BoxLayout({
-            x_expand: true,
-            style_class: 'todo-task-editor',
-        });
-        setVerticalOrientation(box, Clutter.Orientation.VERTICAL);
-        row.add_child(box);
-        return {row, box};
     }
 
     makeEditorLabel(text, styleClass = '') {
@@ -379,7 +401,7 @@ export class RowFactory {
         return {entry, getValue: () => entry.get_text().trim()};
     }
 
-    makeTagControls(key, getRaw, onSave, onCancel, isNew = false, rawEntry = null) {
+    makeTagControls(key, getRaw, onSave, onCancel, {isNew = false, rawEntry = null, staged = false} = {}) {
         const box = new St.BoxLayout({style_class: 'todo-task-editor'});
         setVerticalOrientation(box, Clutter.Orientation.VERTICAL);
         const raw = getRaw();
@@ -407,22 +429,24 @@ export class RowFactory {
             const input = getValue();
             if (input.error) {
                 report(input.error);
-                return;
+                return false;
             }
             const {value, companion = []} = typeof input === 'string' ? {value: input} : input;
             if (!value && !isNew) {
                 report(values.length > 0
                     ? 'Enter a value, or use Clear to remove the tag.' : `Enter a ${label.toLowerCase()}.`);
-                return;
+                return false;
             }
-            report(onSave(value ? [...companion, {key, value, resolveDuplicates}] : undefined));
+            const error = onSave(value ? [...companion, {key, value, resolveDuplicates}] : undefined);
+            report(error);
+            return error === null;
         };
         const submitQuick = () => {
             if (duplicates) {
                 report('Use Replace all or Clear all to repair these tags.');
-            } else {
-                save(false);
+                return false;
             }
+            return save(false);
         };
         const options = {
             key, box, values, getRaw, rawEntry, onEntryReturn,
@@ -436,25 +460,44 @@ export class RowFactory {
             repeat: makeRepeatInputs,
         }[key] ?? this.makeDateInputs;
         const {entry, getValue} = makeInputs(options);
+        const draftState = () => {
+            const pending = [box];
+            const entries = [];
+            while (pending.length > 0) {
+                const actor = pending.pop();
+                if (actor instanceof St.Entry) {
+                    entries.push(actor.get_text());
+                }
+                pending.push(...actor.get_children());
+            }
+            return JSON.stringify([getValue(), entries]);
+        };
 
         const actions = new St.BoxLayout({style_class: 'todo-editor-actions'});
-        actions.add_child(editorButton(duplicates ? 'Replace all' : 'Save',
+        const saveLabel = duplicates ? 'Replace all' : staged ? 'Apply' : 'Save';
+        actions.add_child(editorButton(saveLabel,
             () => save(duplicates), duplicates ? `Replace all ${key} tags` : `Save ${label.toLowerCase()}`));
         if (values.length > 0) {
             actions.add_child(editorButton(duplicates ? 'Clear all' : 'Clear',
                 () => report(onSave({key, value: null, resolveDuplicates: duplicates})),
                 duplicates ? `Clear all ${key} tags` : `Clear ${label.toLowerCase()}`));
         }
-        actions.add_child(editorButton('Cancel', onCancel, `Cancel ${label.toLowerCase()} edit`));
+        actions.add_child(editorButton(staged ? 'Back' : 'Cancel', onCancel,
+            `Cancel ${label.toLowerCase()} edit`));
         box.add_child(actions);
         box.add_child(message);
-        return {box, entry, submitQuick};
+        const initialState = draftState();
+        return {box, entry, actions, submitQuick, isDirty: () => draftState() !== initialState};
     }
 
-    makeTaskEditor(raw, hint, onSave, isNew = false) {
-        const {row, box} = this.makeEditor();
-        const entry = this.makeEditorEntry(isNew ? 'New task title' : 'Task text', hint, raw);
+    makeAddRow(categoryName, snapshot) {
+        const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false});
+        const box = new St.BoxLayout({x_expand: true, style_class: 'todo-task-editor'});
+        setVerticalOrientation(box, Clutter.Orientation.VERTICAL);
+        row.add_child(box);
+        const entry = this.makeEditorEntry('New task title', `Add to "${categoryName}"…`);
         box.add_child(entry);
+        const onSave = (text, request) => this._onAddTask(text, categoryName, snapshot, request);
 
         const message = this.makeEditorLabel('', 'todo-editor-message');
         message.visible = false;
@@ -469,7 +512,7 @@ export class RowFactory {
                         editorBox.destroy();
                         disclosure.visible = true;
                         entry.grab_key_focus();
-                    }, isNew, entry);
+                    }, {isNew: true, rawEntry: entry});
                 disclosure.visible = false;
                 message.visible = false;
                 box.add_child(controls.box);
@@ -492,26 +535,56 @@ export class RowFactory {
         return {row, entry};
     }
 
-    makeEditRow(task, snapshot) {
-        // Prefilling raw text preserves Markdown tags during a task text edit.
-        return this.makeTaskEditor(task.raw, 'Task text',
-            (text, request) => this._onFinishEditing(text, task, snapshot, request));
-    }
-
-    makeAddRow(categoryName, snapshot) {
-        return this.makeTaskEditor('', `Add to "${categoryName}"…`,
-            (text, request) => this._onAddTask(text, categoryName, snapshot, request), true);
-    }
-
-    makeTagEditRow(task, snapshot, key) {
-        const {row, box} = this.makeEditor();
-        if (task.text) {
-            box.add_child(this.makeEditorLabel(task.text, 'todo-text'));
+    makeTaskEditForm(raw, stageTag) {
+        const form = new St.BoxLayout({style_class: 'todo-task-editor', x_expand: true});
+        setVerticalOrientation(form, Clutter.Orientation.VERTICAL);
+        const entry = this.makeEditorEntry('Task text', 'Task text', raw);
+        entry.clutter_text.set_cursor_position(0);
+        form.add_child(entry);
+        const choices = new St.BoxLayout({style_class: 'todo-task-editor'});
+        setVerticalOrientation(choices, Clutter.Orientation.VERTICAL);
+        form.add_child(choices);
+        let controls = null;
+        const returnTo = trigger => {
+            const box = controls.box;
+            controls = null;
+            box.destroy();
+            choices.show();
+            trigger.grab_key_focus();
+        };
+        const fields = Object.entries(TAG_LABELS);
+        for (const group of [fields.slice(0, 2), fields.slice(2)]) {
+            const actions = new St.BoxLayout({style_class: 'todo-editor-actions'});
+            choices.add_child(actions);
+            for (const [key, label] of group) {
+                const trigger = editorButton(label, () => {
+                    controls = this.makeTagControls(key, () => entry.get_text(), request => {
+                        const {raw: next, error} = stageTag(entry.get_text(), request);
+                        if (error) {
+                            return error;
+                        }
+                        entry.set_text(next);
+                        returnTo(trigger);
+                        return null;
+                    }, () => returnTo(trigger), {rawEntry: entry, staged: true});
+                    choices.hide();
+                    form.add_child(controls.box);
+                    controls.entry.grab_key_focus();
+                });
+                actions.add_child(trigger);
+            }
         }
-        const {box: controls, entry} = this.makeTagControls(key, () => task.raw,
-            request => this._onFinishEditing(task.raw, task, snapshot, request),
-            () => this._onCancelEditing(task.index));
-        box.add_child(controls);
-        return {row, entry};
+        return {
+            form, entry,
+            isDirty: () => entry.get_text() !== raw || !!controls?.isDirty(),
+            stagePendingTag: () => !controls?.isDirty() || controls.submitQuick(),
+        };
+    }
+
+    makeTagEditForm(task, key, save, cancel) {
+        const {box: form, entry, actions, isDirty} = this.makeTagControls(key, () => task.raw,
+            save, cancel);
+        form.remove_child(actions);
+        return {form, entry, formActions: actions, isDirty, label: TAG_LABELS[key]};
     }
 }

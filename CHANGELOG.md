@@ -4,6 +4,26 @@ All notable changes to the Todo extension are documented in this file.
 The project uses Semantic Versioning (0.y.z until 1.0.0). A version is assigned
 when a work unit is completed and approved.
 
+## 0.28.0 - 2026-12-08
+
+### Added
+
+- Browse categories and saved filters in a vertical sidebar. The header shows
+  the completed and total task counts alongside a color-coded progress bar.
+- Create and edit categories and filters inside the panel. Edit tasks and
+  individual tags in the same task-area overlay, with the sidebar kept clear.
+- Toggle stars from task rows, open editable tag chips directly, and choose
+  a destination when adding tasks from All or a saved filter.
+- Explore a busy list with recurring tasks and tag repair in the sample
+  Markdown file.
+
+### Fixed
+
+- Keep sidebar rows and scroll position during selection and editor changes.
+  Restore focus to the destination after discarding a draft.
+- Render tagged task rows on GNOME 46 by setting their accessibility
+  description through the ATK object method.
+
 ## 0.27.0 - 2026-11-24
 
 ### Added

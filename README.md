@@ -35,9 +35,9 @@ the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
   [Deliberate normalizations](#deliberate-normalizations)) — so the diff after
   an action is exactly the action. The file is safe in git or in a synced
   folder.
-- **Categories are structure, not decoration.** `##` headings become colored
-  tabs with their own add / rename / recolor / delete actions; renaming carries
-  the color over, deleting drops it, and neither touches a task line.
+- **Categories are structure.** `##` headings become colored sidebar items.
+  Renaming carries the category color and updates saved filters that refer to it.
+  Deleting a category and its tasks requires confirmation.
 - **Written for the Wayland-only era, and kept alive.** GNOME 49 removed X11 and
   GNOME 50 removed it entirely, which leaves a lot of todo extensions on APIs
   that no longer exist. Todo MD is regression-tested on every Shell release it
@@ -46,51 +46,46 @@ the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
   network requests, no daemon, no subprocesses, no clipboard use.
 - **Panel-native behaviour.** A fixed menu width (the frame never jumps), a
   configurable height with scroll positions that survive every action,
-  drag-and-drop ordering with Alt+Up / Alt+Down as the keyboard path, and inline
+  drag-and-drop ordering with Alt+Up / Alt+Down as the keyboard path, and in-panel
   editing without leaving the menu.
 
 ## Features
 
 - Panel indicator with a popup menu listing the tasks from your file
-- **Tabs**: a permanent, horizontally scrollable strip (`All` plus one tab per
-  category) that filters the menu. The tabs carry the category color, the scroll
-  position survives every rebuild, and the mouse wheel scrolls the strip
-  anywhere. A **`+` at the far right** creates a new category (auto-colored from
-  the palette, in order, wrapping around)
-- **Category action menu**: every header has a **⋮** button — also reachable by
-  right-clicking a tab or a header row — with `Add task`, `Change color`,
-  `Rename` and `Delete`; delete asks for confirmation on a second click
-- **Category colors**: `Change color` opens a palette in the panel itself (with a
-  no-color swatch to clear it); the preferences window gives every category a
+- **Sidebar**: `All`, `Categories` and collapsible `Filters` share a vertical
+  navigation area. On a narrow menu, open it with the navigation button.
+  The header shows completed and total tasks for the current selection.
+- **Category and filter management**: each group has a `+`. The selected item
+  has a `⋯` button. The editor opens over the task area and deletion requires
+  confirmation.
+- **Category colors**: the category editor includes a palette with a clearing
+  swatch. The preferences window gives every category a
   free color dialog and a quick-palette menu with a `None` entry. Both write the
   same setting, changes apply to the menu instantly, and dead entries are pruned
   automatically
-- **Categories**: `## Category` headings render as non-clickable headers that
-  group the tasks under them — every header, empty ones included, has a **`+`**
-  button that opens an inline entry to add a task right there; a file without
-  headings starts with an implicit `General` section
+- **Quick add**: `Add task` opens an inline entry. In a category it uses that
+  category. In `All` or a saved filter, choose a destination first. Tasks above
+  the first category heading appear in `General`.
 - **Checkbox column**: every row starts with a fixed-width circle — filled with
   the category color and checked when the task is done — so checking a task can
   never widen the menu
-- **Scrollable menu**: content taller than the configured limit scrolls while
-  the tab bar stays fixed; both scroll positions survive every action, including
-  category switches
+- **Scrollable menu**: the sidebar and task area scroll independently.
 - **Reordering**: drag the grip handle at the end of a row to move a task inside
-  its category, or focus a row and press Alt+Up / Alt+Down. **A category tab
-  reorders the same way**: drag the whole tab along the strip to move its section
-  in the file. A tab that cannot move (the implicit `General`, or a section
+  its category, or focus a row and press Alt+Up / Alt+Down. To reorder a category,
+  drag its item vertically in the sidebar. A category that cannot move (the
+  implicit `General`, or a section
   holding lines above its heading) refuses the drop and says why
 - **Fixed menu width**: the frame never widens or shrinks with the content; long
   texts truncate with an ellipsis
-- Inline editing (Enter saves), delete, check/uncheck by clicking the row
+- Complete tasks and toggle stars from the row. The task editor opens over the
+  task area, and pressing a tag opens that field directly.
 - **Task tags (v0.25.0)**. Edit start dates, deadlines with optional times,
-  reminder rules and recurring schedules in the task editor. Toggle the star
-  on the second line of a task.
+  reminder rules and recurring schedules in the task editor.
 - **Reminder delivery (v0.26.0)**. Renaming a task preserves its delivery
   history, and the next reminder uses the new title. Simultaneous and missed
   occurrences are combined into one notification per task.
-- **Saved task views (v0.27.0)**. Use `Views` to create, edit, or delete
-  your own tabs. Combine category, recurrence, star, and completion filters
+- **Saved task views (v0.27.0)**. Use the sidebar's `Filters` group to create,
+  edit or delete saved views. Combine category, recurrence, star, and completion filters
   with file order or due-date sorting, optionally putting starred tasks
   first. The view definitions live in your GNOME profile and the Markdown
   file keeps its original order.
@@ -192,11 +187,14 @@ gnome-extensions prefs todo-md@ertugrulsefal.github.com
 | Setting | Default | Range | Notes |
 |---|---|---|---|
 | Todo file path | `~/todo.md` | — | An empty value means the default; `~` and `~/` are expanded to your home directory. The file is watched live, and changing the path re-wires the watcher immediately — no Shell reload needed |
-| Menu width | 500 px | 300–2000 | Fixed frame width; long task texts truncate with an ellipsis and the tab bar scrolls horizontally past it |
+| Menu width | 500 px | 300–2000 | Fixed frame width; names can truncate with an ellipsis and narrow menus open navigation on demand |
 | Max menu height | 400 px | 200–2000 | Height of the scrollable content area |
 | Category colors | empty | — | Category name → CSS color; edited from the preferences window or from the panel menu |
 
 ## The file format
+
+Try a copy of [the sample task file](examples/todo.md) to explore a busy list,
+dated and recurring tasks, and tag repair. Saved filters are set up in the panel.
 
 ```markdown
 # My TODOs
@@ -287,6 +285,13 @@ Run `bash tests/saved-views.sh regression` for saved-view filtering, task
 actions, and persistence across two headless Wayland sessions with the same
 temporary profile. Run `bash tests/saved-views.sh panel` for view management.
 
+To try the sample in an isolated Wayland window, run the following on GNOME 50
+with Mutter Devkit installed:
+
+```bash
+TODO_MD_PHASE17_FIXTURE=examples/todo.md bash tests/phase17-ui.sh manual 500 light
+```
+
 ## Planned
 
 - [ ] Notification follow-up
@@ -300,15 +305,16 @@ temporary profile. Run `bash tests/saved-views.sh panel` for view management.
 |---|---|
 | `todo-md@ertugrulsefal.github.com/extension.js` | Lifecycle, menu, interaction state |
 | `todo-md@ertugrulsefal.github.com/storage.js` | Pure functions: parse, mutate, serialize `~/todo.md` |
-| `todo-md@ertugrulsefal.github.com/tabBar.js` | The persistent category and saved-view tab strip |
-| `todo-md@ertugrulsefal.github.com/rowFactory.js` | Row builders (task rows, inline add/edit) |
+| `todo-md@ertugrulsefal.github.com/sidebar.js` | Persistent category and filter navigation |
+| `todo-md@ertugrulsefal.github.com/rowFactory.js` | Task rows and editor forms |
 | `todo-md@ertugrulsefal.github.com/compat.js` | Version shims for Shell APIs that changed shape |
 | `todo-md@ertugrulsefal.github.com/menuView.js` | Menu view assembly: sections, scroll wrapper, rebuilds |
-| `todo-md@ertugrulsefal.github.com/categoryPanel.js` | The ⋮ category action panel (delete arm, colour picker) |
-| `todo-md@ertugrulsefal.github.com/savedViewPanel.js` | The saved-view manager and editor |
+| `todo-md@ertugrulsefal.github.com/categoryPanel.js` | Category editing, colors, and deletion |
+| `todo-md@ertugrulsefal.github.com/managementDialog.js` | In-panel editor layout, focus, and draft confirmation |
+| `todo-md@ertugrulsefal.github.com/savedViewPanel.js` | Saved-filter editor |
 | `todo-md@ertugrulsefal.github.com/savedViews.js` | Saved-view settings, filtering, and sorting |
-| `todo-md@ertugrulsefal.github.com/taskActions.js` | Inline task interactions: edit / add / toggle / delete |
-| `todo-md@ertugrulsefal.github.com/dragDrop.js` | Drag and drop for tasks and category tabs, plus the keyboard task move |
+| `todo-md@ertugrulsefal.github.com/taskActions.js` | Task editing, adding, toggling, and deletion |
+| `todo-md@ertugrulsefal.github.com/dragDrop.js` | Task and category reordering, plus the keyboard task move |
 | `todo-md@ertugrulsefal.github.com/fileSync.js` | The todo file: cached read, async load, atomic write, monitor |
 | `todo-md@ertugrulsefal.github.com/prefs.js` | GTK preferences window |
 | `todo-md@ertugrulsefal.github.com/stylesheet.css` | Menu styling |

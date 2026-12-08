@@ -1,0 +1,203 @@
+import Clutter from 'gi://Clutter';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until} from './saved-views-shell.js';
+
+function progress(menuView, count, level) {
+    assert(menuView.progressCount.text.replace(/\s/g, '') === count &&
+        menuView.progressFill.has_style_class_name(`todo-progress-${level}`),
+    `Expected ${count} ${level}; got ${menuView.progressCount.text} ${menuView.progressFill.style_class}`);
+}
+
+function taskRow(content, title) {
+    const row = actors(content).find(actor => actor._todoIndex !== undefined &&
+        actors(actor).some(child => child instanceof St.Label && child.text === title));
+    assert(row, `Missing task row ${title}`);
+    return row;
+}
+
+function sectionText(text, category) {
+    return text.split(`## ${category}\n`)[1]?.split('\n## ')[0] ?? '';
+}
+
+function inScrollView(actor, scrollView) {
+    const [, actorY] = actor.get_transformed_position();
+    const [, viewY] = scrollView.get_transformed_position();
+    return actorY >= viewY && actorY + actor.get_height() <= viewY + scrollView.get_height();
+}
+
+async function settleFile(ext) {
+    await until(() => !ext._file.pending && ext._file.read().raw === read(),
+        'The isolated file did not settle');
+}
+
+async function submitTask(ext, root, keyboard, title, category) {
+    const entry = control(root, 'New task title');
+    assert(entryHasFocus(entry), 'The inline quick-add entry did not receive focus');
+    entry.set_text(title);
+    await press(keyboard, Clutter.KEY_Return);
+    await settleFile(ext);
+    const document = read();
+    const errors = actors(root).filter(actor => actor instanceof St.Label && actor.mapped &&
+        actor.has_style_class_name('todo-editor-message')).map(actor => actor.text);
+    assert(sectionText(document, category).includes(`- [ ] ${title}\n`) && document.split(title).length === 2,
+        `Quick add did not write one task to ${category}; editor: ${control(root, 'New task title')?.get_text() ?? 'closed'}; ` +
+        `messages: ${errors.join(' | ') || '(none)'}`);
+}
+
+async function testNavigation() {
+    await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator,
+        'The installed candidate did not enable');
+    const ext = Main.extensionManager.lookup(UUID).stateObj;
+    await settleFile(ext);
+    await smoke();
+    const menu = ext._indicator.menu;
+    menu.open(false);
+    await until(() => menu.isOpen && !!ext._sidebar?.scroller?.mapped, 'Wide navigation did not open');
+    const sidebar = ext._sidebar;
+    const root = menu.box;
+    const content = ext._contentSection.actor;
+    const keyboard = global.stage.context.get_backend().get_default_seat()
+        .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const select = name => click(sidebar.scroller, name);
+    const category = name => control(sidebar.scroller, `Category: ${name}`);
+    const filter = name => control(sidebar.scroller, `View: ${name}`);
+
+    assert(control(sidebar.scroller, 'All tasks').checked && sidebar.newCategoryButton.mapped &&
+        sidebar.newFilterButton.mapped && control(root, 'Extension preferences').mapped &&
+        control(root, 'Add task').mapped, 'Wide panel omitted a primary control');
+    assert(sidebar.newCategoryButton.get_child() instanceof St.Icon &&
+        sidebar.newFilterButton.get_child() instanceof St.Icon, 'Group plus controls are not icon-only');
+    progress(ext._menu, '2/15', 'red');
+
+    category('Work').grab_key_focus();
+    await press(keyboard, Clutter.KEY_Return);
+    assert(category('Work').checked && sidebar.actionButton.mapped &&
+        sidebar.actionButton.get_parent() === category('Work').get_parent(),
+    'Category keyboard selection did not reveal its adjacent actions');
+    const tagged = taskRow(content, 'Prepare next release and read through all of the regressions in the very long test checklist');
+    for (const [label, kind] of [[/^Edit due date:/, 'due'], [/^Edit reminders:/, 'notify'], [/^Edit repeat:/, 'repeat']]) {
+        const tag = control(tagged, label);
+        assert(tag?.mapped && tag.has_style_class_name(`todo-tag-${kind}`),
+            `Missing the editable ${kind} tag styling`);
+    }
+
+    select('Category: Progress');
+    progress(ext._menu, '0/3', 'red');
+    for (const [title, count, color] of [
+        ['First progress task', '1/3', 'orange'],
+        ['Second progress task', '2/3', 'yellow'],
+        ['Third progress task', '3/3', 'green'],
+    ]) {
+        const row = taskRow(content, title);
+        assert(actors(row).some(actor => actor instanceof St.Widget && actor.has_style_class_name('todo-check')),
+            `Missing checkbox for ${title}`);
+        row.activate(null);
+        await settleFile(ext);
+        progress(ext._menu, count, color);
+        assert(sectionText(read(), 'Progress').includes(`- [x] ${title}\n`),
+            `Completion wrote the wrong task for ${title}`);
+    }
+    click(taskRow(content, 'Third progress task'), 'Add star');
+    await settleFile(ext);
+    assert(sectionText(read(), 'Progress').includes('Third progress task @starred(1)') &&
+        control(taskRow(content, 'Third progress task'), 'Remove star')?.mapped,
+    'The inline star did not update the expected task');
+    select('Category: Empty category');
+    progress(ext._menu, '0/0', 'neutral');
+    console.log('Phase 17 navigation: primary controls, metadata, completion and thresholds passed');
+
+    sidebar.filterToggle.grab_key_focus();
+    await press(keyboard, Clutter.KEY_Return);
+    assert(!filter('Daily')?.mapped && category('Work').mapped,
+        'Collapsing Filters affected categories or left a filter visible');
+    await press(keyboard, Clutter.KEY_Return);
+    await until(() => filter('Daily')?.mapped, 'Filters did not expand by keyboard');
+    select('View: Daily');
+    assert(filter('Daily').checked && sidebar.actionButton.mapped &&
+        sidebar.actionButton.get_parent() === filter('Daily').get_parent(),
+    'Selecting a filter did not show its adjacent actions');
+    click(root, 'Add task');
+    assert(!control(root, 'New task title')?.mapped, 'Filtered quick add silently selected a category');
+    click(root, 'Add to Home');
+    await submitTask(ext, root, keyboard, 'Added from Daily', 'Home');
+    assert(filter('Daily').checked, 'Quick add displaced the selected filter');
+
+    select('All tasks');
+    // A file-monitor read can begin after the Add button's last render.
+    ext._loadTodo();
+    assert(ext._file.pending && control(root, 'Add task').reactive,
+        'Could not exercise quick add during the same-file refresh');
+    click(root, 'Add task');
+    assert(!control(root, 'New task title')?.mapped, 'All quick add silently selected a category');
+    await settleFile(ext);
+    assert(control(root, 'Add to Outside')?.mapped && control(root, 'Add task')?.reactive,
+        'Re-reading the last saved task discarded or disabled the newly opened quick add');
+    click(root, 'Add to Outside');
+    await submitTask(ext, root, keyboard, 'Added from All', 'Outside');
+    select('Category: Work');
+    click(root, 'Add task');
+    await submitTask(ext, root, keyboard, 'Added from Work', 'Work');
+    console.log('Phase 17 navigation: filter disclosure and quick-add destinations passed');
+
+    category('Last category').grab_key_focus();
+    await until(() => sidebar.scroller.vadjustment.value > 0 &&
+        inScrollView(category('Last category'), sidebar.scroller),
+        'Keyboard focus did not scroll the last category into the sidebar');
+    for (const entry of [category('Last category'), filter('Important')]) {
+        entry.grab_key_focus();
+        await until(() => inScrollView(entry, sidebar.scroller),
+            'The focused navigation entry did not scroll into view');
+        const scroll = sidebar.scroller.vadjustment.value;
+        await press(keyboard, Clutter.KEY_Return);
+        assert(sidebar.activeButton === entry && entry.has_key_focus() &&
+            sidebar.actionButton.get_parent() === entry.get_parent() &&
+            Math.abs(sidebar.scroller.vadjustment.value - scroll) < 1,
+        'Switching lists replaced the focused row or moved the sidebar');
+    }
+    category('Work').grab_key_focus();
+    await until(() => inScrollView(category('Work'), sidebar.scroller),
+        'Focusing Work did not bring it back into view');
+    select('Category: Work');
+    const homeRow = category('Home').get_parent();
+    const [rowX, rowY] = homeRow.get_transformed_position();
+    const dropX = rowX + homeRow.get_width() / 2;
+    const dropY = rowY + homeRow.get_height() / 4;
+    assert(ext._dnd.categorySlotAt(dropX, dropY) === 1 &&
+        ext._dnd.categorySlotAt(dropX, rowY + homeRow.get_height() * 3 / 4) === 2,
+    'The vertical drop slots did not split around the Home row center');
+    ext._dnd.onCategoryDragBegin('Outside', 2);
+    try {
+        ext._dnd.onCategoryDragMotion({x: dropX, y: dropY});
+        assert(ext._dnd.onCategoryDrop(), 'The vertical category drop did not commit');
+    } finally {
+        ext._dnd.onDragEnd();
+    }
+    await settleFile(ext);
+    assert(read().indexOf('## Work\n') < read().indexOf('## Outside\n') &&
+        read().indexOf('## Outside\n') < read().indexOf('## Home\n'),
+    'Dropping Outside before Home did not change the Markdown heading order');
+
+    ext._settings.set_int('menu-width', 350);
+    const navigation = control(root, 'Navigation');
+    await until(() => navigation?.mapped && !sidebar.scroller.mapped,
+        'Narrow navigation was not tucked behind its toggle');
+    click(root, 'Navigation');
+    await until(() => sidebar.scroller.mapped && sidebar.actionButton.mapped,
+        'Narrow navigation did not reveal the selected category actions');
+    assert(sidebar.actionButton.get_parent() === category('Work').get_parent(),
+        'Narrow navigation displaced category actions into the header');
+    select('Category: Home');
+    await until(() => !sidebar.scroller.mapped && navigation.has_key_focus(),
+        'Narrow selection did not close navigation and restore focus');
+    assert(control(root, 'Add task').mapped && control(root, 'Extension preferences').mapped,
+        'Narrow navigation displaced the primary commands');
+    console.log('Phase 17 navigation: keyboard scrolling, vertical ordering and narrow layout passed');
+}
+
+export async function run() {
+    await testNavigation();
+    console.log('PHASE17_NAVIGATION_OK');
+}

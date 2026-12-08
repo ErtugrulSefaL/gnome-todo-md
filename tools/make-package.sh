@@ -2,8 +2,8 @@
 # Build the extensions.gnome.org package zip WITHOUT touching the repo layout.
 #
 # The zip root must contain only runtime files (EGO review rules):
-#   extension.js metadata.json prefs.js storage.js tabBar.js rowFactory.js
-#   fileSync.js taskActions.js categoryPanel.js dragDrop.js menuView.js
+#   extension.js metadata.json prefs.js storage.js sidebar.js rowFactory.js
+#   fileSync.js taskActions.js categoryPanel.js managementDialog.js dragDrop.js menuView.js
 #   compat.js repeat.js repeatEditor.js reminders.js reminderEditor.js
 #   notificationScheduler.js savedViews.js savedViewPanel.js stylesheet.css
 #   schemas/<id>.gschema.xml LICENSE
@@ -45,9 +45,10 @@ FILES=(
     "$EXT_DIR/fileSync.js"
     "$EXT_DIR/taskActions.js"
     "$EXT_DIR/categoryPanel.js"
+    "$EXT_DIR/managementDialog.js"
     "$EXT_DIR/dragDrop.js"
     "$EXT_DIR/menuView.js"
-    "$EXT_DIR/tabBar.js"
+    "$EXT_DIR/sidebar.js"
     "$EXT_DIR/rowFactory.js"
     "$EXT_DIR/compat.js"
     "$EXT_DIR/repeat.js"
@@ -88,7 +89,7 @@ rm -f "$OUT"
 # 1) Exact content check: the zip must contain exactly the expected entries.
 EXPECTED=$(printf '%s\n' \
     extension.js metadata.json prefs.js storage.js fileSync.js taskActions.js \
-    categoryPanel.js dragDrop.js menuView.js tabBar.js rowFactory.js compat.js \
+    categoryPanel.js managementDialog.js dragDrop.js menuView.js sidebar.js rowFactory.js compat.js \
     repeat.js repeatEditor.js reminders.js reminderEditor.js notificationScheduler.js \
     savedViews.js savedViewPanel.js stylesheet.css "schemas/$(basename "$SCHEMA_FILE")" LICENSE | sort)
 ACTUAL=$(unzip -Z1 "$OUT" | grep -v '/$' | sort)

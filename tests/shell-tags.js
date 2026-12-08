@@ -143,8 +143,8 @@ async function testEditors(ext, keyboard) {
     const startButton = button(row(ext, 3), /^Edit start date:/);
     assert(startButton?.has_key_focus(), 'Tab did not focus the task start control');
     await press(keyboard, Clutter.KEY_Return);
-    const content = ext._contentSection.actor;
-    const start = button(content, 'Start date');
+    let editor = ext._management.actor;
+    const start = entry(editor, 'Start date');
     assert(start && start.get_text() === '2090-12-03', 'Start editor did not prefill');
     start.set_text('2090-12-01');
     const beforeStartEdit = read();
@@ -154,12 +154,13 @@ async function testEditors(ext, keyboard) {
     assert(!/after.+due/i.test(labels(row(ext, 3))), 'Old warning survived date repair');
 
     button(row(ext, 4), /^Edit due date:/).emit('clicked', 1);
-    const due = button(content, 'Due date');
+    editor = ext._management.actor;
+    const due = entry(editor, 'Due date');
     due.set_text('2090-12-02 at 23:59');
     await press(keyboard, Clutter.KEY_Return);
     assert(read().includes('@due(2090-12-01) @due(x)'), 'Enter silently repaired duplicate tags');
     const beforeDueEdit = read();
-    button(content, 'Replace all due tags').emit('clicked', 1);
+    button(editor, 'Replace all due tags').emit('clicked', 1);
     assert(read() === beforeDueEdit.replace('@due(2090-12-01) @due(x)', '@due(2090-12-02 at 23:59)'),
         'Explicit duplicate repair altered unrelated content');
 
@@ -177,32 +178,34 @@ async function testEditors(ext, keyboard) {
     assert(identity && reminderDraft.replace(identity, '') === fixture,
         'Assigning the reminder identity changed authored Markdown');
     button(row(ext, 2), /^Edit reminder/).emit('clicked', 1);
-    const entries = actors(content).filter(actor => actor.accessible_name === 'Reminder rule');
+    editor = ext._management.actor;
+    const entries = actors(editor).filter(actor => actor.accessible_name === 'Reminder rule');
     assert(entries.length === 2, 'The two notification rules did not get separate controls');
-    assert(labels(content).includes('2090-11-30 at 10:00') &&
-        labels(content).includes('2090-12-03 at 05:00'), 'Notification previews lack date or time');
+    assert(labels(editor).includes('2090-11-30 at 10:00') &&
+        labels(editor).includes('2090-12-03 at 05:00'), 'Notification previews lack date or time');
     entries[1].set_text('before=due,offset=5h & before=due,offset=6h');
     entries[1].grab_key_focus();
     await press(keyboard, Clutter.KEY_Return);
-    assert(read() === reminderDraft && labels(content).includes('Use Add reminder rule'),
+    assert(read() === reminderDraft && labels(editor).includes('Use Add reminder rule'),
         'One rule field silently accepted two pasted rules');
     entries[1].set_text('before=due,offset=6h');
     entries[1].grab_key_focus();
     await press(keyboard, Clutter.KEY_Return);
     assert(read() === reminderDraft.replace('offset=5h', 'offset=6h'),
         'Editing one notification rule altered other rules or tags');
+    button(row(ext, 2), 'Task actions').emit('clicked', 1);
     button(row(ext, 2), 'Edit task').emit('clicked', 1);
-    const rawEntry = button(content, 'Task text');
-    button(content, 'Reminders').emit('clicked', 1);
+    editor = ext._management.actor;
+    const rawEntry = entry(editor, 'Task text');
+    button(editor, 'Reminders').emit('clicked', 1);
     rawEntry.grab_key_focus();
     rawEntry.set_text(rawEntry.get_text().replace('2090-12-03 at 10:00', '2090-12-04 at 11:00'));
-    assert(labels(content).includes('2090-12-04 at 05:00'),
+    assert(labels(editor).includes('2090-12-04 at 05:00'),
         'Reminder preview did not recalculate after a raw due date edit');
-    button(content, 'Cancel reminders edit').emit('clicked', 1);
+    button(editor, 'Cancel reminders edit').emit('clicked', 1);
     await press(keyboard, Clutter.KEY_Escape);
-    ext._indicator.menu.open(false);
-    await until(() => row(ext, 3) && !ext._file.pending,
-        'Menu did not reload the task list on reopen');
+    await until(() => !ext._management.actor && ext._indicator.menu.isOpen && row(ext, 3) && !ext._file.pending,
+        'Esc did not close the editor while keeping the task list open');
     check('keyboard date edit, explicit duplicate repair, independent reminder controls and previews');
 
     row(ext, 3).grab_key_focus();
@@ -225,18 +228,24 @@ async function testEditors(ext, keyboard) {
     write('- [ ] Only task');
     await until(() => row(ext, 0) && labels(row(ext, 0)).includes('Only task'),
         'The singleton task fixture was not read');
+    button(row(ext, 0), 'Task actions').emit('clicked', 1);
     button(row(ext, 0), 'Edit task').emit('clicked', 1);
-    button(content, 'Repeat').emit('clicked', 1);
-    const repeatStart = entry(content, 'Start date');
+    editor = ext._management.actor;
+    button(editor, 'Repeat').emit('clicked', 1);
+    const repeatStart = entry(editor, 'Start date');
     assert(repeatStart, 'The repeat editor did not ask for a start date');
     repeatStart.set_text('2090-12-01');
-    const interval = entry(content, 'Repeat interval');
+    const interval = entry(editor, 'Repeat interval');
     interval.set_text('3d');
     interval.grab_key_focus();
     await press(keyboard, Clutter.KEY_Return);
+    assert(read() === '- [ ] Only task', 'Staging a repeat and companion date committed the draft early');
+    button(editor, 'Save').emit('clicked', 1);
     assert(read() === '- [ ] Only task @start(2090-12-01) @repeat(every=3d,by=start,anchor=2090-12-01)',
         'The repeat rule and companion start date were not saved together');
+    button(row(ext, 0), 'Task actions').emit('clicked', 1);
     button(row(ext, 0), 'Delete task').emit('clicked', 1);
+    button(row(ext, 0), 'Confirm delete task').emit('clicked', 1);
     assert(read() === '\n', 'Deleting the last future task failed');
     check('repeat setup with a companion start date and deletion without a final newline');
 }
