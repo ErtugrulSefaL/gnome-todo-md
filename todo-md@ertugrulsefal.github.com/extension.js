@@ -71,7 +71,7 @@ export default class TodoExtension extends Extension {
         this._indicator.add_child(icon);
 
         // The panel manager connects its Escape handler when the indicator is registered.
-        this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
+        this._captureSignal = this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
             if (this._menu.handleTaskActionsEvent(event)) {
                 return Clutter.EVENT_STOP;
             }
@@ -241,7 +241,10 @@ export default class TodoExtension extends Extension {
             this._scrollWrapper = null;
         }
         if (this._indicator) {
+            this._indicator.menu.actor.disconnect(this._captureSignal);
+            this._captureSignal = null;
             this._indicator.menu.disconnect(this._openSignal);
+            this._openSignal = null;
             this._indicator.destroy();
             this._indicator = null;
         }
