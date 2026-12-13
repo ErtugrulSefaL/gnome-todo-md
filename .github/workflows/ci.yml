@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
 
       - name: Install GJS, GLib tools and the EGO gate's inputs
         run: |
@@ -32,17 +34,17 @@ jobs:
 
       - name: JS syntax checks
         run: |
-          for f in extension.js prefs.js storage.js compat.js fileSync.js \
-            taskActions.js categoryPanel.js managementDialog.js dragDrop.js menuView.js \
-            rowFactory.js sidebar.js; do
-            cp "todo-md@ertugrulsefal.github.com/$f" "/tmp/$f.mjs"
-            node --check "/tmp/$f.mjs"
+          for f in todo-md@ertugrulsefal.github.com/*.js; do
+            node --input-type=module --check < "$f"
           done
 
       # The test runner prints RESULT_OK=true/false without a nonzero exit
       # code, so CI greps the verdict explicitly.
       - name: Unit + integration tests
-        run: gjs -m tests/run_tests.mjs 2>&1 | tee /tmp/tests.log; grep -q 'RESULT_OK=true' /tmp/tests.log
+        run: |
+          set -o pipefail
+          gjs -m tests/run_tests.mjs 2>&1 | tee /tmp/tests.log
+          grep -q 'RESULT_OK=true$' /tmp/tests.log
 
       # The EGO review gate: the 0.22.2 rejection was "Didn't review. Shexli
       # issues need to be addressed first." A finding on the review page's
@@ -67,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
 
       - name: Install zip
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip
@@ -132,7 +134,7 @@ jobs:
               --title "Todo MD $VERSION" --notes-file /tmp/notes.md --verify-tag
           fi
 
-      - name: Verify the published asset
+      - name: Verify both published assets
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -142,12 +144,9 @@ jobs:
             echo "dry run: skipped"
             exit 0
           fi
-          curl -fsSL -o /tmp/downloaded.zip \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/todo-md.zip"
-          diff <(unzip -Z1 dist/todo-md.zip | sort) <(unzip -Z1 /tmp/downloaded.zip | sort)
-          for f in $(unzip -Z1 dist/todo-md.zip | grep -v '/$'); do
-            a=$(unzip -p dist/todo-md.zip "$f" | md5sum | cut -d' ' -f1)
-            b=$(unzip -p /tmp/downloaded.zip "$f" | md5sum | cut -d' ' -f1)
-            [ "$a" = "$b" ] || { echo "::error::$f differs between the build and the published asset"; exit 1; }
+          for asset in todo-md.zip "todo-md@ertugrulsefal.github.com-$VERSION.zip"; do
+            curl --retry 5 --retry-all-errors -fsSL -o "/tmp/$asset" \
+              "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$asset"
+            cmp "dist/$asset" "/tmp/$asset"
+            sha256sum "/tmp/$asset"
           done
-          echo "published asset matches the build, file by file"

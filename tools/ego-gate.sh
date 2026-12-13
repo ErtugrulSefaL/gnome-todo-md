@@ -8,7 +8,7 @@
 # finding outside the documented allowlist.
 #
 # Usage:  bash tools/ego-gate.sh [--install]
-#   --install   create a throwaway venv in /tmp/shexli-gate and install the
+#   --install   create a throwaway venv in a temporary directory and install the
 #               pinned analyzer (tree-sitter 0.26 segfaults; 0.25.0 is the
 #               pin).
 # Needs:  python3 + pip (or --install), and zip for make-package.sh.
@@ -30,11 +30,11 @@ VERSION=$(read_meta version-name)
 ALLOWLIST="EGO-M-004"
 
 if [ "${1:-}" = "--install" ]; then
-    # A half-created venv makes `venv --clear` fail on its own lib64 symlink.
-    rm -rf /tmp/shexli-gate
-    python3 -m venv /tmp/shexli-gate
-    /tmp/shexli-gate/bin/pip install --quiet 'shexli' 'tree-sitter==0.25.0'
-    SX=/tmp/shexli-gate/bin/shexli
+    venv=$(mktemp -d)
+    trap 'rm -rf "$venv"' EXIT
+    python3 -m venv "$venv"
+    "$venv/bin/pip" install --quiet 'shexli==0.2.1' 'tree-sitter==0.25.0'
+    SX="$venv/bin/shexli"
 else
     SX=$(command -v shexli || true)
     if [ -z "$SX" ]; then
@@ -48,20 +48,19 @@ bash tools/make-package.sh >/dev/null
 ZIP="dist/$UUID-$VERSION.zip"
 [ -f "$ZIP" ] || { echo "ERROR: missing $ZIP" >&2; exit 1; }
 
-# shexli exits non-zero on findings; the text is the evidence.
-OUT=$("$SX" --format text "$ZIP" 2>&1) || true
-printf '%s\n' "$OUT"
-
-FINDINGS=$(printf '%s\n' "$OUT" | grep -oE '^EGO-[A-Z]-[0-9]+' || true)
-if [ -z "$FINDINGS" ]; then
-    echo "OK: no Shexli findings"
-    exit 0
-fi
-
-UNEXPECTED=$(printf '%s\n' "$FINDINGS" | grep -vE "^($ALLOWLIST)$" || true)
-if [ -n "$UNEXPECTED" ]; then
-    echo "ERROR: unexpected Shexli findings: $(printf '%s ' $UNEXPECTED)" >&2
-    exit 1
-fi
-
-echo "OK: only the allowlisted finding(s) remain ($ALLOWLIST)"
+# A crash or an incomplete report must never count as a clean scan.
+"$SX" --format json "$ZIP" | python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+summary = report["summary"]
+findings = report["findings"]
+if summary["finding_count"] != len(findings) or summary["status"] != ("issues_found" if findings else "clean"):
+    sys.exit("ERROR: inconsistent Shexli report")
+print("Shexli:", summary["status"], len(findings), "findings")
+for finding in findings:
+    print(finding["rule_id"], finding["message"])
+    for evidence in finding["evidence"]:
+        print(" ", evidence["path"], evidence["line"])
+if any(item["rule_id"] != sys.argv[1] for item in findings):
+    sys.exit("ERROR: unexpected Shexli findings")
+' "$ALLOWLIST"

@@ -70,42 +70,37 @@ for f in "${FILES[@]}"; do
     [ -f "$f" ] || { echo "ERROR: missing package file: $f" >&2; exit 1; }
 done
 
-STAGING=$(mktemp -d)
-trap 'rm -rf "$STAGING"' EXIT
-
-# Assemble the staging tree: root-level files + schemas/ subdirectory.
-for f in "${FILES[@]}"; do
-    case "$f" in
-        */*) mkdir -p "$STAGING/$(dirname "${f#"$EXT_DIR"/}")"
-             cp "$f" "$STAGING/${f#"$EXT_DIR"/}" ;;
-        *)   cp "$f" "$STAGING/" ;;
-    esac
-done
-
 mkdir -p "$DIST_DIR"
+STAGING=$(mktemp -d "$DIST_DIR/.package.XXXXXXXX")
+trap 'rm -rf "$STAGING"' EXIT
 OUT="$DIST_DIR/$UUID-$VERSION.zip"
-rm -f "$OUT"
-( cd "$STAGING" && zip -X -q -r "$OLDPWD/$OUT" . )
 
-# --- Verification -----------------------------------------------------------
-# 1) Exact content check: the zip must contain exactly the expected entries.
-EXPECTED=$(printf '%s\n' \
-    extension.js metadata.json prefs.js storage.js fileSync.js taskActions.js \
-    categoryPanel.js managementDialog.js panelForm.js dragDrop.js menuView.js sidebar.js rowFactory.js taskEditor.js taskDraft.js scheduleControls.js compat.js \
-    repeat.js reminders.js notificationScheduler.js \
-    savedViews.js savedViewPanel.js stylesheet.css "schemas/$(basename "$SCHEMA_FILE")" LICENSE | sort)
-ACTUAL=$(unzip -Z1 "$OUT" | grep -v '/$' | sort)
-if [ "$EXPECTED" != "$ACTUAL" ]; then
-    echo "ERROR: zip contents differ from the expected package list" >&2
-    diff <(echo "$EXPECTED") <(echo "$ACTUAL") >&2 || true
-    exit 1
-fi
+# Fixed order and ZIP timestamps make the same source reproducible across hosts.
+entries=()
+for f in "${FILES[@]}"; do
+    entry=${f#"$EXT_DIR"/}
+    mkdir -p "$STAGING/$(dirname "$entry")"
+    cp "$f" "$STAGING/$entry"
+    entries+=("$entry")
+done
+(
+    cd "$STAGING"
+    export TZ=UTC
+    touch -t 198001010000.00 -- "${entries[@]}"
+    zip -X -q package.zip "${entries[@]}"
+    unzip -tq package.zip
+    diff -u <(printf '%s\n' "${entries[@]}") <(unzip -Z1 package.zip)
+)
 
-# 2) No compiled schema may ever ship (GNOME 45+ compiles at install time).
-if unzip -Z1 "$OUT" | grep -q '\.compiled'; then
+# Reject an omitted runtime module even if the package list itself is stale.
+for f in "$EXT_DIR"/*.js; do
+    [ -f "$STAGING/${f##*/}" ] || { echo "Missing runtime module: $f" >&2; exit 1; }
+done
+if unzip -Z1 "$STAGING/package.zip" | grep '\.compiled$'; then
     echo "ERROR: gschemas.compiled leaked into the package" >&2
     exit 1
 fi
+mv "$STAGING/package.zip" "$OUT"
 
 echo "OK: $OUT"
 echo "version-name: $VERSION  uuid: $UUID"
