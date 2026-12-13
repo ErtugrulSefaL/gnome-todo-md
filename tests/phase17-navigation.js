@@ -72,6 +72,21 @@ async function testNavigation() {
         sidebar.newFilterButton.get_child() instanceof St.Icon, 'Group plus controls are not icon-only');
     progress(ext._menu, '2/15', 'red');
 
+    const originalRows = ext._contentSection.box.get_children();
+    const sameRows = () => {
+        const rows = ext._contentSection.box.get_children();
+        return rows.length === originalRows.length && rows.every((row, i) => row === originalRows[i]);
+    };
+    menu.close(false);
+    menu.open(false);
+    await settleFile(ext);
+    await until(() => !ext._openIdleId, 'Reopening did not settle');
+    assert(sameRows(), 'Reopening an unchanged file replaced the list');
+    click(root, 'Add task');
+    assert(sameRows(), 'Opening the editor replaced the underlying list');
+    await press(keyboard, Clutter.KEY_Escape);
+    assert(!ext._management.actor && sameRows(), 'Cancelling a draft rebuilt the list');
+
     category('Work').grab_key_focus();
     await press(keyboard, Clutter.KEY_Return);
     assert(category('Work').checked && sidebar.actionButton.mapped &&

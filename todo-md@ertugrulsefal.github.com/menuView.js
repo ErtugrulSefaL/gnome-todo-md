@@ -479,9 +479,6 @@ export class MenuView {
             this.resize();
         }
         const previousAction = [...this._statusButtons].find(([, button]) => button.has_key_focus())?.[0];
-        this._statusButtons.clear();
-        this._ext._management.unlockTaskFocus();
-        this._ext._contentSection.removeAll();
 
         const ALL_TAB = null;
         if (this._ext._activeCategory === undefined) {
@@ -525,7 +522,20 @@ export class MenuView {
         this._ext._savedViewPanel.updateCategories(todo.ok && !this._ext._file.waitingForContent
             ? doc.categories.map(({name}) => name) : null);
 
-        // A keyboard-move target takes the focus back; consumed here, never left set.
+        // Row callbacks capture the document, including its path epoch. Date labels
+        // can change at midnight even if the Markdown is unchanged.
+        const rowKey = JSON.stringify([this._ext._activeCategory, activeView, prunedColors,
+            this.width, Storage.localDateString()]);
+        const reuse = todo.ok && !waiting && this._rows?.raw === todo.raw &&
+            this._rows.epoch === todo.epoch && this._rows.key === rowKey;
+        this._ext._management.unlockTaskFocus();
+        if (reuse && this._ext._focusIndex === -1) {
+            this._ext._management.lockTaskFocus();
+            return;
+        }
+        this._rows = null;
+        this._statusButtons.clear();
+        contentSection.removeAll();
         const focusTarget = this._ext._focusIndex;
         this._ext._focusIndex = -1;
         if (this._showContentStatus(todo, emptyDocument, filteredRows, visibleSections)) {
@@ -543,6 +553,7 @@ export class MenuView {
         if (previousAction && !this._ext._management.actor) {
             sidebar.focusSelection();
         }
+        this._rows = {raw: todo.raw, epoch: todo.epoch, key: rowKey};
         if (filteredRows) {
             this._showSavedView(filteredRows, prunedColors, todo, focusTarget);
             this._ext._management.lockTaskFocus();
