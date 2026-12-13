@@ -5,48 +5,44 @@ checkbox** file (`~/todo.md` by default) and shows them in the panel menu. No
 database, no proprietary format, no cloud — the file stays readable in any
 editor, on any device.
 
-![Todo MD in the GNOME Shell panel menu](docs/screenshots/todo-md-0.23.0.png)
+**[Download Todo MD 0.30.0](https://github.com/ErtugrulSefaL/gnome-todo-md/releases/tag/v0.30.0)**
+for GNOME Shell 50 on Wayland. See [Install](#install) for setup.
+The [0.28.0 source](https://github.com/ErtugrulSefaL/gnome-todo-md/tree/v0.28.0)
+covered GNOME Shell 46–51.
 
-The current release, 0.29.0, declares GNOME Shell 50 on Wayland. The
-0.28.0 source revision (`349b76e`) covers GNOME Shell 46–51. Written in JavaScript (ESModules, GJS).
+## Your first task
 
-> **Status (2026-11-15):** The 0.23.0 upload was awaiting review on
-> extensions.gnome.org. You can install and update from GitHub Releases. See
-> [Install](#install).
+Open the check mark in the top bar, choose **Add task**, type a title and
+press **Enter**. Saving creates `~/todo.md` with a `General` heading if the
+file is missing. To use an existing UTF-8 Markdown file, choose it in
+**Preferences** before adding a task.
+
+| While the panel is open | Action |
+| --- | --- |
+| Ctrl+N | Add a task or resume your draft |
+| Space or Enter on a task | Toggle completion |
+| Tab on a task | Reach its dates, reminders, star and actions |
+| Alt+↑ or Alt+↓ | Move the focused task within its category |
+| Esc | Leave the current menu or editor |
+
+<details>
+<summary>Earlier panel layout (0.23.0)</summary>
+
+![Earlier Todo MD menu](docs/screenshots/todo-md-0.23.0.png)
+
+</details>
 
 ## Why Todo MD?
 
-- **The file is already a todo list everywhere else.** Markdown checkboxes render
-  as real checkboxes in Obsidian, VS Code, GitHub, Logseq and most note apps, so
-  the same file works as a checklist with or without this extension — nothing to
-  export, nothing to convert if you stop using it.
-- **A flat format instead of a format with a manual.** `todo.txt` wants its own
-  syntax for priority, projects and contexts (`(A)`, `+project`, `@context`) and
-  a tool that speaks it; its GNOME extensions are unmaintained and pinned to
-  Shell ≤ 45. Here there are two things to learn — `- [ ]` and `## Heading` — and
-  any markdown editor already knows both.
-- **The extension is a view, not a vault.** No sync, no import/export, no
-  database. Edit the file in vim, with `sed`, in Syncthing, in git or on your
-  phone: a `Gio.FileMonitor` picks the change up live and the menu refreshes.
-- **Every rewrite is safe.** Notes, blank lines, comments and any other
-  non-task line survive verbatim, line endings are preserved, and only three
-  normalizations are deliberate (see
-  [Deliberate normalizations](#deliberate-normalizations)) — so the diff after
-  an action is exactly the action. The file is safe in git or in a synced
-  folder.
-- **Categories are structure.** `##` headings become colored sidebar items.
-  Renaming carries the category color and updates saved filters that refer to it.
-  Deleting a category and its tasks requires confirmation.
-- **Written for the Wayland-only era, and kept alive.** GNOME 49 removed X11 and
-  GNOME 50 removed it entirely, which leaves a lot of todo extensions on APIs
-  that no longer exist. Todo MD is regression-tested on every Shell release it
-  declares and developed in the open.
-- **Tiny footprint.** One markdown file plus its own GSettings schema: no
-  network requests, no daemon, no subprocesses, no clipboard use.
-- **Panel-native behaviour.** A fixed menu width (the frame never jumps), a
-  configurable height with scroll positions that survive every action,
-  drag-and-drop ordering with Alt+Up / Alt+Down as the keyboard path, and in-panel
-  editing without leaving the menu.
+- **Plain Markdown.** A line like `- [ ] Send the invoice` is a task.
+  A `## Work` heading starts a category. Edit the file in another editor
+  and the panel picks up the changes.
+- **Local storage.** The extension reads the configured file and stores its
+  settings in GNOME. It makes no network requests and uses no clipboard or
+  subprocesses.
+- **Flexible organization.** Reorder tasks and categories in the panel.
+  Saved filters let you see the same tasks in different orders without
+  reorganizing the file.
 
 ## Features
 
@@ -56,14 +52,15 @@ The current release, 0.29.0, declares GNOME Shell 50 on Wayland. The
   The header shows completed and total tasks for the current selection.
 - **Category and filter management**: each group has a `+`. The selected item
   has a `⋯` button. The editor opens over the task area and deletion requires
-  confirmation.
+  confirmation. Deleting a category removes the entire section, including notes.
 - **Category colors**: the category editor includes a palette with a clearing
   swatch. The preferences window gives every category a
   free color dialog and a quick-palette menu with a `None` entry. Both write the
   same setting, changes apply to the menu instantly, and dead entries are pruned
   automatically
 - **Quick add**. `Add task` opens the task form. A category view preselects that
-  category. In `All` or a saved filter, choose a destination in the form.
+  category. If there is only one destination, it is selected automatically.
+  Otherwise, choose a destination in `All` or a saved filter.
   Press Enter in the title field to add the task once a category is selected.
   Tasks above the first category heading appear in `General`.
 - **Checkbox column**: every row starts with a fixed-width circle — filled with
@@ -100,8 +97,6 @@ The current release, 0.29.0, declares GNOME Shell 50 on Wayland. The
 
 Install the prebuilt ZIP from GitHub Releases. The command below downloads and
 installs it.
-
-### Install
 
 ```bash
 curl -fsSL -o /tmp/todo-md.zip https://github.com/ErtugrulSefaL/gnome-todo-md/releases/latest/download/todo-md.zip \
@@ -228,8 +223,7 @@ identity until Todo MD can write the tag.
 
 ### Deliberate normalizations
 
-Three small rewrites happen when the extension writes the file. They are
-intentional, and everything else round-trips byte-for-byte:
+When Todo MD rebuilds a section, it can normalize the following Markdown:
 
 | Written as | If you wrote | Why |
 |---|---|---|
@@ -248,6 +242,12 @@ Todo MD reads and writes exactly one file — the markdown todo file you configu
 subprocesses and no clipboard use. Writes are atomic (`Gio.File.replace_contents`,
 temp file + rename), and the `Gio.FileMonitor` on the file recognises the
 extension's own writes so they do not trigger a second rebuild.
+
+The panel checks the displayed document and the file's ETag before saving
+changes, including category moves. If another edit wins, check the refreshed
+list before retrying. A conflicting task draft stays open so you can recover
+your text. Invalid UTF-8 or embedded NUL bytes block editing until the file
+is repaired.
 
 Like most panel extensions, Todo MD builds on GNOME Shell's internal JavaScript
 modules (panel menu, popup menu, drag-and-drop) and on St/Clutter. These APIs may
@@ -299,7 +299,7 @@ TODO_MD_PHASE17_FIXTURE=examples/todo.md bash tests/phase17-ui.sh manual 500 lig
 
 - [ ] Notification follow-up
 - [ ] Interface and usability improvements
-- [ ] Keyboard shortcut
+- [ ] Configurable global shortcut to open the panel
 - [ ] Desktop widget
 
 ## File layout

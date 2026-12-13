@@ -4,6 +4,36 @@ All notable changes to the Todo extension are documented in this file.
 The project uses Semantic Versioning (0.y.z until 1.0.0). A version is assigned
 when a work unit is completed and approved.
 
+## 0.30.0 - 2026-12-14
+
+### Added
+
+- Start with a task in General or create your own category. The first save
+  creates the Markdown file. With the panel open, Ctrl+N starts a task or
+  resumes an existing draft.
+
+### Changed
+
+- Keep focus on the updated task, or on a nearby task when one disappears.
+  Explain blocked completions and conflicting edits in the panel.
+- Align task titles and use category colors as accents. Check marks switch
+  between light and dark to stay readable.
+- Reuse unchanged task rows on reopen and while editing. Skip an unused
+  parsing pass on background reads.
+
+### Fixed
+
+- Protect category moves against concurrent edits. Refuse to rewrite malformed
+  UTF-8 or files containing NUL bytes. Category deletion now mentions notes.
+- Disconnect the panel event handler on shutdown. This resolves the Shexli
+  finding that blocked publication of 0.29.0.
+- Check every runtime module, reject incomplete scans and verify both release
+  downloads byte for byte against the reproducible build.
+
+### Compatibility
+
+- GNOME Shell 50 on Wayland. Tested on GNOME Shell 50.1.
+
 ## 0.29.0 - 2026-12-14
 
 ### Changed
