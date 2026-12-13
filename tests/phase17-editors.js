@@ -231,10 +231,24 @@ async function testTaskActions(ext, keyboard) {
     console.log('Phase 17 editors: pointer click and hold, pointer and keyboard reorder, action menu and additions passed');
 }
 
+let testRun;
+
+// Start from init even if the Shell completes startup while importing this module.
+export function init() {
+    testRun = testEditors().catch(error => {
+        logError(error, 'Todo MD editor test failed');
+    }).finally(() => global.context.terminate());
+}
+
 export async function run() {
+    await testRun;
+}
+
+async function testEditors() {
     await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator,
         'The candidate did not load');
     const ext = Main.extensionManager.lookup(UUID).stateObj;
+    await until(() => !Main.layoutManager._startingUp, 'Shell startup did not finish');
     await smoke();
     write(initial);
     await settle(ext, initial);
