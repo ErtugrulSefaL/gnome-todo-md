@@ -22,7 +22,13 @@ export class TaskActions {
     }
 
     openAdd(category, snapshot, fromStatus = false) {
-        if (!this._ext._management.actor && (snapshot.ok || this._draft)) {
+        if (!this._ext._management.actor && (snapshot.ok || snapshot.missing || this._draft)) {
+            if (!this._draft && category === null) {
+                const sections = Storage.renderSections(Storage.parseDocument(snapshot.raw));
+                if (sections.length === 1) {
+                    category = sections[0].name;
+                }
+            }
             this._draft ??= makeDraft(null, category, snapshot);
             this._openDraft(false, fromStatus);
         }

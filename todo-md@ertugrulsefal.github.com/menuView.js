@@ -178,16 +178,18 @@ export class MenuView {
         if (this._ext._file.waitingForContent) {
             this._showStatus('Loading tasks…', null, [preferences]);
         } else if (!todo.ok && todo.missing) {
-            this._showStatus('Todo file not found', 'Saving your first category creates the todo file.',
-                [create, preferences], true);
+            this._showStatus('Add your first task',
+                'Saving a task creates your Markdown file. Start in General or create a category.',
+                [add, create, preferences], true);
         } else if (!todo.ok) {
-            this._showStatus('Could not read the todo file', 'Try again or check the file path in Preferences.',
+            this._showStatus('Could not read the todo file', 'Check the path in Preferences and make sure the file is UTF-8 text.',
                 [['Retry', () => this._retryFile()], preferences]);
         } else if (rows?.length === 0) {
             this._showStatus('No matching tasks', null,
                 [['Show all tasks', () => this.switchTo(null)]]);
         } else if (emptyDocument) {
-            this._showStatus('No categories yet', 'Create a category to start adding tasks.', [create]);
+            this._showStatus('Add your first task', 'Start in General or create a category.',
+                [add, create], true);
         } else if (!rows && visibleSections.every(({tasks}) => tasks.length === 0)) {
             this._showStatus('No tasks yet', this._ext._activeCategory === null
                 ? 'Choose a category for your first task.' : 'Add the first task to this category.', [add]);
@@ -361,7 +363,18 @@ export class MenuView {
         }
     }
 
-    handleTaskActionsEvent(event) {
+    handlePanelEvent(event) {
+        if (event.type() === Clutter.EventType.KEY_PRESS && !this.taskActionsOpen &&
+            this._addButton?.reactive && !this._ext._management.actor) {
+            const modifiers = event.get_state() & Clutter.ModifierType.MODIFIER_MASK
+                & ~(Clutter.ModifierType.LOCK_MASK | Clutter.ModifierType.MOD2_MASK);
+            const key = event.get_key_symbol();
+            if (modifiers === Clutter.ModifierType.CONTROL_MASK &&
+                (key === Clutter.KEY_n || key === Clutter.KEY_N)) {
+                this._openTaskForm();
+                return true;
+            }
+        }
         if (!this._taskActions) {
             return false;
         }
@@ -508,7 +521,7 @@ export class MenuView {
         this._updateHeader(activeView?.name ?? this._ext._activeCategory ?? 'All tasks',
             filteredRows ? filteredRows.map(({task}) => task)
                 : visibleSections.flatMap(({tasks}) => tasks),
-            todo.ok && !waiting && !emptyDocument);
+            !waiting && (todo.ok || todo.missing));
         this._ext._savedViewPanel.updateCategories(todo.ok && !this._ext._file.waitingForContent
             ? doc.categories.map(({name}) => name) : null);
 

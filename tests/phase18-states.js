@@ -53,10 +53,17 @@ async function testStates() {
     await smoke();
     assert(!exists(defaultPath), 'The state test requires a fresh fixture');
     menu.open(false);
-    await expect('Todo file not found');
+    await expect('Add your first task');
     assert(ext._menu.width === 500 && menu.box.has_style_class_name(`todo-${GLib.getenv('TODO_MD_TEST_THEME')}`),
         'The configured width or appearance is incorrect');
     await capture(menu.actor, 'missing');
+    await keyActivate(action('Add task'));
+    assert(entryHasFocus(control(ext._management.actor, 'Task title')) &&
+        control(ext._management.actor, 'Add to category: General')?.mapped,
+    'First task did not open with General selected');
+    await press(keyboard, Clutter.KEY_Escape);
+    assert(!exists(defaultPath) && action('Add task').has_key_focus(),
+        'Cancelling the first task created a file or lost focus');
     await keyActivate(action('Create your first category'));
     await until(() => entryHasFocus(control(ext._management.actor, 'Category name')), 'Category focus was lost');
     await press(keyboard, Clutter.KEY_Escape);
@@ -80,7 +87,7 @@ async function testStates() {
 
     const createdPath = GLib.build_filenamev([home, 'created.md']);
     settings.set_string('todo-file-path', createdPath);
-    await expect('Todo file not found');
+    await expect('Add your first task');
     await keyActivate(action('Create your first category'));
     control(ext._management.actor, 'Category name').set_text('Inbox');
     assert(!exists(createdPath), 'Typing a category created the file');
@@ -88,12 +95,29 @@ async function testStates() {
     await expect('No tasks yet');
     assert(read(createdPath) === '# TODO\n## Inbox\n', 'Saving did not create the expected todo file');
 
+    const firstPath = GLib.build_filenamev([home, 'first.md']);
+    settings.set_string('todo-file-path', firstPath);
+    await expect('Add your first task');
+    action('Add task').grab_key_focus();
+    const ctrl = state => keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L, state);
+    ctrl(Clutter.KeyState.PRESSED);
+    await press(keyboard, Clutter.KEY_n);
+    ctrl(Clutter.KeyState.RELEASED);
+    await until(() => ext._management.actor && entryHasFocus(control(ext._management.actor, 'Task title')),
+        'Ctrl+N did not focus a new task');
+    control(ext._management.actor, 'Task title').set_text('My first task');
+    assert(!exists(firstPath), 'Typing created a file');
+    await press(keyboard, Clutter.KEY_Return);
+    await waitFile();
+    assert(read(firstPath) === '# TODO\n## General\n- [ ] My first task\n',
+        'Ctrl+N and Enter did not create the first task exactly once');
+
     const emptyPath = GLib.build_filenamev([home, 'empty.md']);
     write('# Tasks\n', emptyPath);
     settings.set_string('todo-file-path', emptyPath);
     assert(hasText('Loading tasks…') && !ext._sidebar.newCategoryButton.reactive,
         'First load offered category creation before reading');
-    await expect('No categories yet');
+    await expect('Add your first task');
     await capture(menu.actor, 'empty-file');
     await keyActivate(action('Create your first category'));
     control(ext._management.actor, 'Category name').set_text('Work');

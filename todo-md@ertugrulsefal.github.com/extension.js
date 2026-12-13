@@ -72,7 +72,7 @@ export default class TodoExtension extends Extension {
 
         // The panel manager connects its Escape handler when the indicator is registered.
         this._captureSignal = this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
-            if (this._menu.handleTaskActionsEvent(event)) {
+            if (this._menu.handlePanelEvent(event)) {
                 return Clutter.EVENT_STOP;
             }
             if (!this._management?.actor || event.type() !== Clutter.EventType.KEY_PRESS
