@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    printf 'Usage: bash tests/phase17-ui.sh {navigation|management|editors} | {manual|visual} [menu-width [light|dark]]\n' >&2
+    printf 'Usage: bash tests/phase17-ui.sh {navigation|management|editors} | {manual|visual|states} [menu-width [light|dark]]\n' >&2
     exit 2
 }
 
@@ -11,7 +11,7 @@ width=${2:-500}
 theme=${3:-light}
 case "$mode" in
     navigation|management|editors) [[ $# -eq 1 ]] || usage ;;
-    manual|visual)
+    manual|visual|states)
         [[ $# -le 3 && "$width" =~ ^[1-9][0-9]{2,3}$ && ( "$theme" == light || "$theme" == dark ) ]] || usage
         (( width >= 300 && width <= 2000 )) || usage
         ;;
@@ -106,7 +106,9 @@ fixture=$repo/tests/phase17-fixture.md
 if [[ "$mode" == manual && -n ${TODO_MD_PHASE17_FIXTURE:-} ]]; then
     fixture=$TODO_MD_PHASE17_FIXTURE
 fi
-cp -- "$fixture" "$profile/home/todo.md"
+if [[ "$mode" != states ]]; then
+    cp -- "$fixture" "$profile/home/todo.md"
+fi
 
 settings=("${isolated[@]}" gsettings)
 extension_settings=("${settings[@]}" --schemadir "$install_dir/schemas" set org.gnome.shell.extensions.todo-md)
@@ -193,6 +195,9 @@ if [[ "$mode" == management ]]; then
 elif [[ "$mode" == editors ]]; then
     automation=phase17-editors.js
     marker=PHASE17_EDITORS_OK
+elif [[ "$mode" == states ]]; then
+    automation=phase18-states.js
+    marker=PHASE18_STATES_OK
 elif [[ "$mode" == visual ]]; then
     automation=phase17-visual.js
     marker=PHASE17_VISUAL_CAPTURED
@@ -201,7 +206,7 @@ elif [[ "$mode" == visual ]]; then
     fi
 fi
 
-if ! "${isolated[@]}" "TODO_MD_CAPTURE_DIR=$profile" timeout --kill-after=5s 45s dbus-run-session -- gnome-shell \
+if ! "${isolated[@]}" "TODO_MD_CAPTURE_DIR=$profile" "TODO_MD_TEST_THEME=$theme" timeout --kill-after=5s 45s dbus-run-session -- gnome-shell \
     --headless --virtual-monitor "${monitor_width}x720" --wayland-display todo-md-phase17 \
     --automation-script "$repo/tests/$automation" > "$profile/shell.log" 2>&1 ||
     ! rg -q "$marker$" "$profile/shell.log" ||
@@ -214,7 +219,13 @@ rg "$marker\$|Phase 17 (navigation|management|editors):|is ACTIVE\$" "$profile/s
 if [[ "$mode" == visual ]]; then
     [[ -s "$profile/all.png" && -s "$profile/category.png" && -s "$profile/filters.png" ]]
     capture_dir=$(mktemp -d "/tmp/todo-md-phase17-visual.$width.$theme.XXXXXXXX")
-    cp "$profile"/{all,category,filters}.png "$capture_dir/"
+    cp "$profile"/{all,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png "$capture_dir/"
     printf 'Captured isolated GNOME Shell, %s px, %s appearance:\n' "$width" "$theme"
-    printf '%s\n' "$capture_dir"/{all,category,filters}.png
+    printf '%s\n' "$capture_dir"/{all,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png
+fi
+
+if [[ "$mode" == states ]]; then
+    capture_dir=$(mktemp -d "/tmp/todo-md-phase18-states.$width.$theme.XXXXXXXX")
+    cp "$profile"/{missing,empty-file,empty-category,empty-filter,unreadable}.png "$capture_dir/"
+    printf 'Captured isolated GNOME Shell, %s px, %s appearance:\n%s\n' "$width" "$theme" "$capture_dir"
 fi

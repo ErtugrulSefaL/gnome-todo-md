@@ -624,6 +624,30 @@ export function parseTaskDate(value, {allowTime = false} = {}) {
     return hours ? {date, time: `${hours}:${minutes}`} : {date};
 }
 
+export function getTaskTitle(raw) {
+    return deriveText(raw.replace(/@\w+\(\)/g, ''));
+}
+
+export function replaceTaskTitle(raw, title) {
+    const clean = normalizeTaskText(title).trim();
+    if (!clean || taskTagSpans(clean).length) {
+        return null;
+    }
+    if (clean === getTaskTitle(raw)) {
+        return raw;
+    }
+    const existing = taskTagSpans(raw);
+    const tags = existing.map(({start, end}) => raw.slice(start, end));
+    const firstTag = existing[0]?.start ?? raw.length;
+    const prefix = raw.slice(0, firstTag);
+    const updated = deriveText(prefix) === getTaskTitle(raw)
+        ? clean + prefix.slice(prefix.trimEnd().length) + raw.slice(firstTag)
+        : [clean, ...tags].join(' ');
+    const spans = taskTagSpans(updated);
+    return spans.length === tags.length &&
+        spans.every(({start, end}, index) => updated.slice(start, end) === tags[index]) ? updated : null;
+}
+
 export function getTaskTagValues(raw, key) {
     return taskTagSpans(raw).filter(tag => tag.key === key).map(tag => tag.value);
 }

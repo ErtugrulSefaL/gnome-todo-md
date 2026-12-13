@@ -60,7 +60,6 @@ export class DragDrop {
             toIndex: -1,
         };
         // Reset interactions now; the drag-end refresh re-renders them.
-        this._ext._closeInteractions();
         DND.addDragMonitor(this._ext._dragMonitor);
         this.raiseDragActors();
         this.startAutoScroll();
@@ -94,7 +93,6 @@ export class DragDrop {
             return false;
         }
         // The move shifts line indexes: an open editor would re-anchor to another task.
-        this._ext._closeInteractions();
         return true;
     }
 
@@ -134,7 +132,7 @@ export class DragDrop {
         }
         const [x, y] = row.get_transformed_position();
         const height = row.get_height();
-        const below = event.y >= y + height / 2;
+        const below = row._todoIndex > this._ext._dragging.index;
         this._ext._dropLine.set_width(row.get_width());
         this._ext._dropLine.set_position(x, below ? y + height : y);
         this._ext._dropLine.visible = true;
@@ -347,7 +345,6 @@ export class DragDrop {
         }
         // Close interactions only once the move happens: without a refresh the menu
         // would show a row that is already gone.
-        this._ext._closeInteractions();
         // moveTaskTo lands the task at `other` in the new document; remember its
         // line index for the focus hand-back.
         const moved = Storage.renderSections(Storage.parseDocument(updated))

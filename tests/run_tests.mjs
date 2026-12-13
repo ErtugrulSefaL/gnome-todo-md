@@ -543,8 +543,8 @@ function testStaticChecks() {
 
     // The static guard checks the declared list. The release journal records
     // the short Wayland check and applicable additional checks for each version.
-    record('static: metadata shell-version is exactly ["46","47","48","49","50","51"]',
-        /"shell-version"\s*:\s*\[\s*"46"\s*,\s*"47"\s*,\s*"48"\s*,\s*"49"\s*,\s*"50"\s*,\s*"51"\s*\]/.test(meta),
+    record('static: metadata shell-version is exactly ["50"]',
+        /"shell-version"\s*:\s*\[\s*"50"\s*\]/.test(meta),
         'keep the declared shell-version list aligned with the release test matrix');
     noMatch('static: no opacity in CSS (actor label.opacity is used instead)',
         css, /opacity\s*:/, 'CSS opacity is unreliable on St.Label; use actor opacity');
@@ -862,7 +862,8 @@ function testStaticChecks() {
         /clutter_text\.set_ellipsize\(Pango\.EllipsizeMode\.END\)/.test(sidebarSrc),
         'long category and filter names must not force a wider sidebar');
     record('static: text actors are width-capped (ellipsize needs constraint)',
-        /max-width: \$\{this\._ext\._settings\.get_int\('menu-width'\)\}px/.test(ui)
+        /max-width: \$\{this\.width\}px/.test(ui)
+            && /Math\.max\(500, this\._ext\._settings\.get_int\('menu-width'\)\)/.test(ui)
             && !/max-width:\s*28em/.test(css)
             && !/max-width:\s*28em/.test(ui),
         'width cap comes from the menu-width setting, not a fixed value');
@@ -877,58 +878,18 @@ function testStaticChecks() {
         'hasNoCategories is the deliberate, non-renderSections question; '
         + 'renderSections keeps synthesizing General for the D1 prune');
 
-    record('static: task and tag edits use the shared overlay without inline edit state',
-        !/this\._(?:editingIndex|editingTag)\b/.test(ui)
-        && /startEditing\(task, snapshot\)[\s\S]*?this\._ext\._management\.open\(/.test(ui)
-        && /startTagEditing\(task, snapshot, key\)[\s\S]*?management\.open\(/.test(ui),
-        'task and tag forms must have the same ownership and teardown as category and filter forms');
-    record('static: opening the overlay closes inline interactions',
-        /showManagement\(actor\) \{\n\s*this\._ext\._closeInteractions\(\);/.test(ui),
-        'an overlay replaces any quick-add entry or category chooser');
+    const taskActions = readFileText(`${EXT_DIR}/taskActions.js`);
+    record('static: quick add and tag shortcuts open the same task draft form',
+        !/this\._(?:editingIndex|editingTag|addingCategory|choosingAddCategory)\b/.test(ui) &&
+        /openAdd\([\s\S]*?this\._openDraft\(false, fromStatus\)/.test(taskActions) &&
+        /startTagEditing\([\s\S]*?this\._openDraft\(!!anotherTask\)/.test(taskActions),
+        'one draft backs every entry point');
+    record('static: a failed task write leaves the draft available',
+        /commitDraft\(updated, snapshot, \{whileRefreshing: true\}\);\s*if \(status !== 'saved'\) \{\s*return \{error:/.test(taskActions) &&
+        /still here\.'\};\s*\}\s*this\._draft = null;/.test(taskActions),
+        'the pending text is cleared only after a successful write');
 
-    const EDIT_STATE = [
-        {field: 'this._addingCategory', closed: 'null'},
-        {field: 'this._choosingAddCategory', closed: 'false'},
-    ];
     const uiLines = ui.split('\n');
-    const unpaired = [];
-    uiLines.forEach((line, i) => {
-        for (const {field, closed} of EDIT_STATE) {
-            const match = line.match(
-                new RegExp(`^\\s*${field.replace('.', '\\.')} = (.+);$`));
-            if (!match || match[1].trim() === closed) continue;
-            // The helper closes all interaction fields; _cancelEditing() delegates to it.
-            const before = uiLines.slice(i - 2, i).join('\n');
-            if (before.includes('this._closeInteractions();')
-                || before.includes('this._cancelEditing();')
-                || before.includes('this._tasks.cancelEditing();')) {
-                continue;
-            }
-            unpaired.push(`line ${i + 1} opens ${field} without closing the others`);
-        }
-    });
-    record('static: the interaction fields are opened and closed together',
-        unpaired.length === 0,
-        unpaired.length ? unpaired.join(' | ')
-            : 'at most one inline interaction may be open: every opening path '
-            + 'closes the other interactions through _closeInteractions()');
-    record('static: one helper resets all interaction fields',
-        /_closeInteractions\(\) \{\n(\s*this\._(?:addingCategory|choosingAddCategory) = [^\n]*\n){2}/.test(ui),
-        'the two quick-add fields reset together');
-    record('static: the interaction fields are reset ONLY in that helper',
-        (ui.match(/this\._addingCategory = null;/g) || []).length === 1
-        && (ui.match(/this\._choosingAddCategory = false;/g) || []).length === 1,
-        'the inline task state resets together');
-
-    // Audit N4: the two handlers that can lose TYPED INPUT must check the write
-    // result. Discovered by mutation testing: reverting either check kept the
-    // suite green, because the only N4 guard covered the new-category path.
-    // The three no-input handlers (toggle/delete/move) deliberately refresh
-    // anyway — a click has no text to lose, and re-reading the file is what
-    // makes the menu truthful.
-    //
-    // A window would repeat the mistake above, so the handler body is cut at
-    // its real closing brace (methods end at 4-space indentation).
     const handlerBody = signature => {
         const start = uiLines.findIndex(line => line.includes(signature));
         if (start === -1) {
@@ -941,24 +902,6 @@ function testStaticChecks() {
         }
         return null;
     };
-    const checksDraftWrite = body => body !== null
-        && /commitDraft\(updated, snapshot\)\);\n\s*if \(error\) \{\n\s*return error;/.test(body)
-        && body.indexOf('commitDraft(updated, snapshot)')
-            < body.indexOf('this._ext._closeInteractions();');
-    const addBody = handlerBody('addTask(text, category, snapshot, request) {');
-    const editBody = handlerBody('finishEditing(text, task, snapshot, request, key) {');
-    record('static: _addTask keeps the typed task when the write fails',
-        checksDraftWrite(addBody),
-        'a failed write must return BEFORE the inline entry closes, or the '
-        + 'text the user typed is gone with no message');
-
-    record('static: _finishEditing keeps the edited text when the write fails',
-        editBody !== null
-        && /commitDraft\(updated, snapshot\)\);\n\s*if \(error\) \{\n\s*return \{error\};/.test(editBody)
-        && editBody.indexOf('commitDraft(updated, snapshot)') < editBody.indexOf('return {returnTo:'),
-        'same rule for the edit commit: the old text stays on disk, the new one '
-        + 'stays on screen');
-
     const dialogSrc = readFileText(`${EXT_DIR}/managementDialog.js`);
     const categorySrc = readFileText(`${EXT_DIR}/categoryPanel.js`);
     record('static: management stays in the task area with an actor-mode blur',
@@ -2487,11 +2430,26 @@ async function testFileSyncDraft() {
             todo.commitDraft(draft, current) === 'saved'
             && readTodoSync(path).raw === draft, '');
 
+        const loaded = todo.read();
+        todo.load(() => {});
+        record('draft: an opted-in save can replace an unchanged file while refreshing',
+            todo.commitDraft(original, loaded, {whileRefreshing: true}) === 'saved' &&
+            !todo.pending && readTodoSync(path).raw === original, '');
+
         const sameContent = todo.read();
+        GLib.usleep(2000);
+        Storage.writeTodo(path, external);
+        const refreshingExternal = load();
+        record('draft: an opted-in save still checks the ETag while refreshing',
+            todo.commitDraft(draft, sameContent, {whileRefreshing: true}) === 'conflict' &&
+            readTodoSync(path).raw === external, '');
+        await refreshingExternal;
+
+        const beforeReset = todo.read();
         todo.clear();
         await load();
         record('draft: a reset invalidates an older draft even for identical content',
-            todo.commitDraft(original, sameContent) === 'conflict', '');
+            todo.commitDraft(original, beforeReset) === 'conflict', '');
 
         Gio.File.new_for_path(path).delete(null);
         await load();

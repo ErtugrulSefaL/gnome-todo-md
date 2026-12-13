@@ -61,7 +61,8 @@ async function testPanel() {
     assert(names() === 'All tasks|Category: Work|Category: Home|Category: Outside|View: önemli!!!' &&
         control(rail, 'View: önemli!!!')?.has_key_focus(), 'Create did not focus the new saved tab');
     assert(rows().map(row => row._todoIndex).join() === '4,2' && read() === initial &&
-        !control(content, 'Reorder task') && !control(content, 'Add task') &&
+        !actors(content).some(actor => actor.has_style_class_name?.('todo-task-title-target')) &&
+        !control(content, 'Add task') &&
         actors(rows()[0]).some(actor => actor.text === 'Category: Home'),
     'The flat view lost order, source category or file integrity');
     assert(settings().length === 1 && settings()[0].slice(1).join('|') ===
@@ -106,7 +107,9 @@ async function testPanel() {
 
     click(rail, 'Category: Work');
     click(rows()[0], 'Task actions');
-    assert(control(content, 'Reorder task')?.mapped, 'The category lost its existing reorder control');
+    assert(!control(content, 'Reorder task') &&
+        actors(rows()[0]).some(actor => actor.has_style_class_name?.('todo-task-title-target')),
+    'The category did not move reordering to the title');
     click(rail, 'Actions for Work');
     const renameEntry = control(editor(), 'Category name');
     assert(entryHasFocus(renameEntry) && renameEntry.get_text() === 'Work',

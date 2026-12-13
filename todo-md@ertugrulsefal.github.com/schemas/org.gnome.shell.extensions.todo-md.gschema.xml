@@ -36,9 +36,8 @@
       <default>500</default>
       <summary>Fixed menu content width</summary>
       <description>
-        Fixed width of the menu content in pixels. Long task texts are
-        truncated with an ellipsis at this width and the category tab bar
-        scrolls horizontally once it exceeds it.
+        Width of the menu content in pixels. Values below 500 display at
+        500 pixels so the sidebar and task area stay visible side by side.
       </description>
     </key>
     <key name="max-menu-height" type="i">

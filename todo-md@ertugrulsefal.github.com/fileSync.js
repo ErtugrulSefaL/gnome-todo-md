@@ -21,7 +21,7 @@ export class TodoFile {
 
     // `ok: false` means the last read failed.
     read() {
-        return {raw: this._raw, ok: this._readOk, epoch: this._epoch};
+        return {raw: this._raw, ok: this._readOk, missing: this._missing, epoch: this._epoch};
     }
 
     get pending() {
@@ -37,8 +37,14 @@ export class TodoFile {
     }
 
     watch(onChanged) {
-        this._monitor = Gio.File.new_for_path(this._resolved())
-            .monitor(Gio.FileMonitorFlags.NONE, null);
+        this.unwatch();
+        try {
+            this._monitor = Gio.File.new_for_path(this._resolved())
+                .monitor(Gio.FileMonitorFlags.NONE, null);
+        } catch (error) {
+            console.warn(`Todo MD could not monitor the todo file: ${error.message}`);
+            return;
+        }
         this._monitorSignal = this._monitor.connect('changed', onChanged);
     }
 
@@ -60,12 +66,13 @@ export class TodoFile {
         return this._replace(updated, null) === 'saved';
     }
 
-    commitDraft(updated, snapshot, {notify = true} = {}) {
+    commitDraft(updated, snapshot, {notify = true, whileRefreshing = false} = {}) {
         if (snapshot.epoch !== this._epoch || snapshot.raw !== this._raw ||
-            snapshot.ok !== this._readOk) {
+            snapshot.ok !== this._readOk || snapshot.missing !== this._missing) {
             return 'conflict';
         }
-        if (this.pending) {
+        if (this.pending && !(whileRefreshing && this._etag && this._readOk &&
+            updated !== this._raw)) {
             return 'pending';
         }
         if (!this._etag && !this._missing) {

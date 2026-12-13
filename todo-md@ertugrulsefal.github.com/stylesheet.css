@@ -28,6 +28,48 @@
     spacing: 6px;
 }
 
+.todo-task-title-target {
+    background-color: transparent;
+}
+
+.todo-task-popover {
+    border: 1px solid rgba(128, 128, 128, 0.55);
+    border-radius: 8px;
+    padding: 5px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+}
+
+.todo-light .todo-task-popover {
+    background-color: #f9f9fb;
+}
+
+.todo-dark .todo-task-popover {
+    background-color: #303035;
+}
+
+.todo-light .todo-task-popover .todo-action-danger {
+    color: #a62b36;
+}
+
+.todo-dark .todo-task-popover .todo-action-danger {
+    color: #ff9c9c;
+}
+
+.todo-task-popover-content,
+.todo-task-popover-choices {
+    spacing: 2px;
+}
+
+.todo-task-action {
+    font-weight: normal;
+}
+
+.todo-task-action-divider {
+    height: 1px;
+    margin: 2px 4px;
+    background-color: rgba(128, 128, 128, 0.42);
+}
+
 .todo-task-details {
     spacing: 4px;
 }
@@ -73,7 +115,32 @@
 
 .todo-view-options {
     spacing: 4px;
-    padding: 0 12px;
+    padding: 4px 10px;
+}
+
+.todo-filter-category-divider {
+    height: 1px;
+    margin: 2px 0 1px;
+    background-color: rgba(128, 128, 128, 0.5);
+}
+
+.todo-form-choice.todo-filter-option {
+    font-weight: normal;
+    padding: 5px 8px;
+}
+
+.todo-light .todo-filter-option:checked {
+    background-color: #dce9fb;
+    color: #24466f;
+}
+
+.todo-dark .todo-filter-option:checked {
+    background-color: #344762;
+    color: #e0edff;
+}
+
+.todo-filter-option-mark {
+    icon-size: 14px;
 }
 
 .todo-view-row-category {
@@ -166,6 +233,8 @@
 }
 
 .todo-sidebar {
+    width: 138px;
+    max-width: 138px;
     padding: 4px;
     border-radius: 10px;
 }
@@ -208,20 +277,39 @@
     min-height: 160px;
 }
 
-.todo-empty-hint {
-    /* A Button so the whole message is one target; no chrome of its own. */
-    background-color: transparent;
-    border-color: transparent;
-    padding: 4px;
+.todo-status-content {
+    spacing: 7px;
+    padding: 12px 4px;
 }
 
 .todo-empty-title {
     font-weight: bold;
-    padding-bottom: 4px;
+    font-size: 1.1em;
 }
 
-.todo-empty-link {
-    text-decoration: underline;
+.todo-status-description {
+    font-size: 0.94em;
+}
+
+.todo-status-actions {
+    spacing: 6px;
+    padding-top: 3px;
+}
+
+.todo-light .todo-empty-title {
+    color: #2e3035;
+}
+
+.todo-light .todo-status-description {
+    color: #4d525b;
+}
+
+.todo-dark .todo-empty-title {
+    color: #e8eaed;
+}
+
+.todo-dark .todo-status-description {
+    color: #c4c7cc;
 }
 
 .todo-sidebar-add-hint {
@@ -387,23 +475,6 @@
     background-color: rgba(0, 0, 0, 0.75);
 }
 
-/* Empty-state colours */
-.todo-light .todo-empty-hint:hover {
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-.todo-dark .todo-empty-hint:hover {
-    background-color: rgba(255, 255, 255, 0.08);
-}
-
-.todo-light .todo-empty-link {
-    color: #1c71d8;
-}
-
-.todo-dark .todo-empty-link {
-    color: #78aeed;
-}
-
 .todo-light .todo-sidebar-add-hint {
     border-color: rgba(0, 0, 0, 0.45);
 }
@@ -489,6 +560,73 @@
 
 .todo-management-actions {
     spacing: 5px;
+    padding-top: 4px;
+}
+
+.todo-form-field {
+    spacing: 4px;
+}
+
+.todo-form-label {
+    font-size: 0.9em;
+    font-weight: bold;
+}
+
+.todo-form-group {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.todo-form-choice {
+    padding: 5px 8px;
+    border-radius: 5px;
+    background-color: transparent;
+}
+
+.todo-form-choice:hover,
+.todo-form-choice:focus {
+    background-color: rgba(128, 128, 128, 0.22);
+}
+
+.todo-form-choice:focus {
+    box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.85);
+}
+
+.todo-form-choice-content {
+    spacing: 7px;
+}
+
+.todo-form-check {
+    padding: 5px 8px;
+}
+
+.todo-light .todo-form-value {
+    color: #374f72;
+}
+
+.todo-dark .todo-form-value {
+    color: #bcd4f8;
+}
+
+.todo-light .todo-form-primary {
+    color: white;
+    background-color: #22599d;
+}
+
+.todo-dark .todo-form-primary {
+    color: #172d4a;
+    background-color: #a6c9fc;
+}
+
+.todo-light .todo-form-primary:focus,
+.todo-light .todo-form-primary:hover {
+    background-color: #18457e;
+}
+
+.todo-dark .todo-form-primary:focus,
+.todo-dark .todo-form-primary:hover {
+    background-color: #c2dcff;
 }
 
 .todo-sidebar-editing {
@@ -506,4 +644,57 @@
 .todo-management-content,
 .todo-management-form {
     spacing: 8px;
+}
+
+.todo-schedule-line {
+    spacing: 4px;
+}
+
+.todo-schedule-date,
+.todo-schedule-group,
+.todo-calendar {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 8px;
+    padding: 6px;
+}
+
+.todo-schedule-group {
+    spacing: 5px;
+}
+
+.todo-task-overview {
+    spacing: 5px;
+}
+
+.todo-task-overview .todo-form-choice {
+    padding: 3px 8px;
+}
+
+.todo-calendar-view {
+    padding: 8px;
+    spacing: 5px;
+}
+
+.todo-calendar {
+    spacing: 2px;
+}
+
+.todo-calendar-day {
+    min-width: 26px;
+    height: 24px;
+    padding: 0;
+}
+
+.todo-calendar-weekday {
+    font-size: 0.85em;
+}
+
+.todo-dark .todo-schedule-line .todo-editor-button:checked {
+    background-color: #a6c9fc;
+    color: #172d4a;
+}
+
+.todo-light .todo-schedule-line .todo-editor-button:checked {
+    background-color: #22599d;
+    color: white;
 }

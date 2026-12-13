@@ -90,12 +90,11 @@ export default class TodoMDPreferences extends ExtensionPreferences {
             Gio.SettingsBindFlags.DEFAULT);
         group.add(heightRow);
 
-        // Fixed menu content width: long task texts truncate at this width and the tab bar scrolls horizontally.
         const widthRow = new Adw.SpinRow({
             title: 'Menu width',
-            subtitle: 'Fixed menu width in pixels (default 500)',
+            subtitle: 'Menu width in pixels (minimum 500)',
             adjustment: new Gtk.Adjustment({
-                lower: 300,
+                lower: 500,
                 upper: 2000,
                 step_increment: 50,
                 value: settings.get_int('menu-width'),

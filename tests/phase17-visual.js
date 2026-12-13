@@ -5,7 +5,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {UUID, assert, click, control, read, smoke, until} from './saved-views-shell.js';
+import {UUID, actors, assert, click, control, read, smoke, until} from './saved-views-shell.js';
 
 async function capture(actor, basename) {
     await sleep(160);
@@ -37,20 +37,27 @@ export async function run() {
     await until(() => menu.isOpen && ext._sidebar && menu.actor.get_width() > 0,
         'The candidate panel did not open');
     await capture(menu.actor, 'all');
-    const sidebar = ext._sidebar;
-    const navigation = control(menu.box, 'Navigation');
-    if (navigation.mapped) {
-        click(menu.box, 'Navigation');
-    }
-    click(sidebar.scroller, 'Category: Work');
-    if (navigation.mapped) {
-        click(menu.box, 'Navigation');
-    }
+    const rail = ext._sidebar.scroller;
+    assert(rail.mapped && ext._menu._taskArea.mapped, 'The sidebar and task area must both be visible');
+    click(rail, 'Category: Work');
     await capture(menu.actor, 'category');
-    click(sidebar.scroller, 'View: Daily');
-    if (navigation.mapped) {
-        click(menu.box, 'Navigation');
-    }
+    const firstTask = actors(ext._contentSection.actor).find(actor => actor._todoIndex !== undefined);
+    click(firstTask, 'Task actions');
+    await capture(menu.actor, 'task-actions');
+    click(menu.box, 'Edit Task');
+    await capture(menu.actor, 'task-form');
+    ext._management.close();
+    const taskWithReminder = actors(ext._contentSection.actor)
+        .find(actor => actor._todoIndex !== undefined && control(actor, /^Edit reminders:/));
+    click(taskWithReminder, /^Edit reminders:/);
+    await capture(menu.actor, 'tag-form');
+    ext._management.close();
+    click(rail, 'Actions for Work');
+    await capture(menu.actor, 'category-form');
+    ext._management.close();
+    click(rail, 'View: Daily');
     await capture(menu.actor, 'filters');
+    click(rail, 'New filter');
+    await capture(menu.actor, 'filter-form');
     console.log('PHASE17_VISUAL_CAPTURED');
 }

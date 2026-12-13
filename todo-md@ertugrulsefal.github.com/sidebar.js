@@ -30,11 +30,8 @@ function makeSidebarColumn() {
 }
 
 export class Sidebar {
-    constructor({onNewCategory, onNewFilter, onVisibility, drag}) {
-        this._onVisibility = onVisibility;
+    constructor({onNewCategory, onNewFilter, drag}) {
         this._drag = drag;
-        this._narrow = false;
-        this._open = false;
         this.bar = makeSidebarColumn();
         this.bar.set_style_class_name('todo-sidebar');
         this.bar.set_x_expand(false);
@@ -81,7 +78,6 @@ export class Sidebar {
         this.newFilterButton = makeIconButton('New filter', 'list-add-symbolic', onNewFilter);
         this._addHeading(this.filterToggle, this.newFilterButton);
         this.list.add_child(this.filterList);
-        this.toggleButton = makeIconButton('Navigation', 'open-menu-symbolic', () => this.toggle());
         this._trackFocus(this.filterToggle);
         this._trackFocus(this.newCategoryButton);
         this._trackFocus(this.newFilterButton);
@@ -91,35 +87,8 @@ export class Sidebar {
         this.scroller._delegate = {acceptDrop: () => this._drag.onDrop() === true};
     }
 
-    setSize(width, maxHeight) {
-        const narrow = width < 470;
-        if (narrow !== this._narrow) {
-            this._open = false;
-        }
-        this._narrow = narrow;
-        this.bar.set_x_expand(narrow);
-        this.bar.set_style(narrow ? '' : 'width: 138px; max-width: 138px;');
+    setMaxHeight(maxHeight) {
         this.scroller.set_style(`max-height: ${maxHeight}px;`);
-        this.toggleButton.visible = narrow;
-        this._updateVisibility();
-    }
-
-    toggle() {
-        this._open = !this._open;
-        this._updateVisibility();
-        this.focusSelection();
-    }
-
-    closeNarrow() {
-        if (this._open) {
-            this._open = false;
-            this._updateVisibility();
-        }
-    }
-
-    _updateVisibility() {
-        this.bar.visible = !this._narrow || this._open;
-        this._onVisibility(!this._narrow || !this._open);
     }
 
     _addHeading(label, action) {
@@ -179,7 +148,7 @@ export class Sidebar {
                 () => this._callbacks.onCategoryActions(category));
         }
 
-        if (focusWillBeReplaced && this.bar.visible) {
+        if (focusWillBeReplaced) {
             const replacement = [...this.categoryButtons, ...this._filterButtons, this.actionButton]
                 .find(button => button?.accessible_name === focusedName);
             if (replacement) {
@@ -237,24 +206,19 @@ export class Sidebar {
         if (button && actionName) {
             this._addActions(button.get_parent(), actionName, activate);
         }
-        if (actionHadFocus && this.bar.visible) {
+        if (actionHadFocus) {
             this.focusSelection();
         }
     }
 
     focusSelection() {
         const active = this.activeButton;
-        const target = !this.bar.visible ? this.toggleButton
-            : active && this.filterList.contains(active) && !this.filterList.visible
-                ? this.filterToggle : active;
+        const target = active && this.filterList.contains(active) && !this.filterList.visible
+            ? this.filterToggle : active;
         target?.grab_key_focus();
     }
 
     restoreManagementFocus(origin) {
-        if (this._narrow) {
-            this._open = true;
-            this._updateVisibility();
-        }
         if (origin === 'filter-action' && this.actionButton &&
             this.filterList.contains(this.actionButton)) {
             this._showFilters(true);
@@ -272,8 +236,10 @@ export class Sidebar {
         }
     }
 
-    setEmptyState(empty) {
-        if (empty) {
+    setCategoryCreation(available, firstCategory) {
+        this.newCategoryButton.set_reactive(available);
+        this.newCategoryButton.set_can_focus(available);
+        if (available && firstCategory) {
             this.newCategoryButton.add_style_class_name('todo-sidebar-add-hint');
         } else {
             this.newCategoryButton.remove_style_class_name('todo-sidebar-add-hint');

@@ -4,7 +4,7 @@
 # The zip root must contain only runtime files (EGO review rules):
 #   extension.js metadata.json prefs.js storage.js sidebar.js rowFactory.js
 #   fileSync.js taskActions.js categoryPanel.js managementDialog.js dragDrop.js menuView.js
-#   compat.js repeat.js repeatEditor.js reminders.js reminderEditor.js
+#   panelForm.js taskEditor.js taskDraft.js scheduleControls.js compat.js repeat.js reminders.js
 #   notificationScheduler.js savedViews.js savedViewPanel.js stylesheet.css
 #   schemas/<id>.gschema.xml LICENSE
 # README.md / CHANGELOG.md / tests/ / docs/ / *.compiled are never packaged.
@@ -46,15 +46,17 @@ FILES=(
     "$EXT_DIR/taskActions.js"
     "$EXT_DIR/categoryPanel.js"
     "$EXT_DIR/managementDialog.js"
+    "$EXT_DIR/panelForm.js"
     "$EXT_DIR/dragDrop.js"
     "$EXT_DIR/menuView.js"
     "$EXT_DIR/sidebar.js"
     "$EXT_DIR/rowFactory.js"
+    "$EXT_DIR/taskEditor.js"
+    "$EXT_DIR/taskDraft.js"
+    "$EXT_DIR/scheduleControls.js"
     "$EXT_DIR/compat.js"
     "$EXT_DIR/repeat.js"
-    "$EXT_DIR/repeatEditor.js"
     "$EXT_DIR/reminders.js"
-    "$EXT_DIR/reminderEditor.js"
     "$EXT_DIR/notificationScheduler.js"
     "$EXT_DIR/savedViews.js"
     "$EXT_DIR/savedViewPanel.js"
@@ -89,8 +91,8 @@ rm -f "$OUT"
 # 1) Exact content check: the zip must contain exactly the expected entries.
 EXPECTED=$(printf '%s\n' \
     extension.js metadata.json prefs.js storage.js fileSync.js taskActions.js \
-    categoryPanel.js managementDialog.js dragDrop.js menuView.js sidebar.js rowFactory.js compat.js \
-    repeat.js repeatEditor.js reminders.js reminderEditor.js notificationScheduler.js \
+    categoryPanel.js managementDialog.js panelForm.js dragDrop.js menuView.js sidebar.js rowFactory.js taskEditor.js taskDraft.js scheduleControls.js compat.js \
+    repeat.js reminders.js notificationScheduler.js \
     savedViews.js savedViewPanel.js stylesheet.css "schemas/$(basename "$SCHEMA_FILE")" LICENSE | sort)
 ACTUAL=$(unzip -Z1 "$OUT" | grep -v '/$' | sort)
 if [ "$EXPECTED" != "$ACTUAL" ]; then

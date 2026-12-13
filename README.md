@@ -7,9 +7,8 @@ editor, on any device.
 
 ![Todo MD in the GNOME Shell panel menu](docs/screenshots/todo-md-0.23.0.png)
 
-Supports GNOME Shell 46 through 51 on Wayland. See the
-[release verification notes](docs/ego-submission.md#release-verification) for
-the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
+The current release, 0.29.0, declares GNOME Shell 50 on Wayland. The
+0.28.0 source revision (`349b76e`) covers GNOME Shell 46–51. Written in JavaScript (ESModules, GJS).
 
 > **Status (2026-11-15):** The 0.23.0 upload was awaiting review on
 > extensions.gnome.org. You can install and update from GitHub Releases. See
@@ -53,7 +52,7 @@ the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
 
 - Panel indicator with a popup menu listing the tasks from your file
 - **Sidebar**: `All`, `Categories` and collapsible `Filters` share a vertical
-  navigation area. On a narrow menu, open it with the navigation button.
+  navigation area that stays visible next to the task list.
   The header shows completed and total tasks for the current selection.
 - **Category and filter management**: each group has a `+`. The selected item
   has a `⋯` button. The editor opens over the task area and deletion requires
@@ -63,24 +62,28 @@ the coverage recorded for 0.23.0. Written in JavaScript (ESModules, GJS).
   free color dialog and a quick-palette menu with a `None` entry. Both write the
   same setting, changes apply to the menu instantly, and dead entries are pruned
   automatically
-- **Quick add**: `Add task` opens an inline entry. In a category it uses that
-  category. In `All` or a saved filter, choose a destination first. Tasks above
-  the first category heading appear in `General`.
+- **Quick add**. `Add task` opens the task form. A category view preselects that
+  category. In `All` or a saved filter, choose a destination in the form.
+  Press Enter in the title field to add the task once a category is selected.
+  Tasks above the first category heading appear in `General`.
 - **Checkbox column**: every row starts with a fixed-width circle — filled with
   the category color and checked when the task is done — so checking a task can
   never widen the menu
 - **Scrollable menu**: the sidebar and task area scroll independently.
-- **Reordering**: drag the grip handle at the end of a row to move a task inside
-  its category, or focus a row and press Alt+Up / Alt+Down. To reorder a category,
+- **Reordering**: press and hold the task title, then drag it within its category.
+  With the row focused, use Alt+Up / Alt+Down. To reorder a category,
   drag its item vertically in the sidebar. A category that cannot move (the
   implicit `General`, or a section
   holding lines above its heading) refuses the drop and says why
 - **Fixed menu width**: the frame never widens or shrinks with the content; long
   texts truncate with an ellipsis
-- Complete tasks and toggle stars from the row. The task editor opens over the
-  task area, and pressing a tag opens that field directly.
-- **Task tags (v0.25.0)**. Edit start dates, deadlines with optional times,
-  reminder rules and recurring schedules in the task editor.
+- Complete tasks and toggle stars from the row. The three-dot menu opens the task
+  editor, adds or edits a tag, or opens the delete confirmation. Press an existing
+  tag on the row to open its field directly.
+- **Task scheduling**. The start and due fields open a calendar. Set the due
+  time, reminders and repeat schedule in the same form. `Save changes` writes
+  the title and scheduling fields together. If you switch lists or close the
+  panel, use `Resume draft` to continue an unsaved task in the same Shell session.
 - **Reminder delivery (v0.26.0)**. Renaming a task preserves its delivery
   history, and the next reminder uses the new title. Simultaneous and missed
   occurrences are combined into one notification per task.
@@ -187,7 +190,7 @@ gnome-extensions prefs todo-md@ertugrulsefal.github.com
 | Setting | Default | Range | Notes |
 |---|---|---|---|
 | Todo file path | `~/todo.md` | — | An empty value means the default; `~` and `~/` are expanded to your home directory. The file is watched live, and changing the path re-wires the watcher immediately — no Shell reload needed |
-| Menu width | 500 px | 300–2000 | Fixed frame width; names can truncate with an ellipsis and narrow menus open navigation on demand |
+| Menu width | 500 px | 500–2000 | The sidebar and task area remain visible together. Long names can truncate with an ellipsis. |
 | Max menu height | 400 px | 200–2000 | Height of the scrollable content area |
 | Category colors | empty | — | Category name → CSS color; edited from the preferences window or from the panel menu |
 
@@ -306,11 +309,15 @@ TODO_MD_PHASE17_FIXTURE=examples/todo.md bash tests/phase17-ui.sh manual 500 lig
 | `todo-md@ertugrulsefal.github.com/extension.js` | Lifecycle, menu, interaction state |
 | `todo-md@ertugrulsefal.github.com/storage.js` | Pure functions: parse, mutate, serialize `~/todo.md` |
 | `todo-md@ertugrulsefal.github.com/sidebar.js` | Persistent category and filter navigation |
-| `todo-md@ertugrulsefal.github.com/rowFactory.js` | Task rows and editor forms |
+| `todo-md@ertugrulsefal.github.com/rowFactory.js` | Task rows and task actions menu |
+| `todo-md@ertugrulsefal.github.com/taskEditor.js` | Shared task form |
+| `todo-md@ertugrulsefal.github.com/taskDraft.js` | Task draft and scheduling validation |
+| `todo-md@ertugrulsefal.github.com/scheduleControls.js` | Calendar and scheduling inputs |
 | `todo-md@ertugrulsefal.github.com/compat.js` | Version shims for Shell APIs that changed shape |
 | `todo-md@ertugrulsefal.github.com/menuView.js` | Menu view assembly: sections, scroll wrapper, rebuilds |
 | `todo-md@ertugrulsefal.github.com/categoryPanel.js` | Category editing, colors, and deletion |
 | `todo-md@ertugrulsefal.github.com/managementDialog.js` | In-panel editor layout, focus, and draft confirmation |
+| `todo-md@ertugrulsefal.github.com/panelForm.js` | Shared editor fields and choice rows |
 | `todo-md@ertugrulsefal.github.com/savedViewPanel.js` | Saved-filter editor |
 | `todo-md@ertugrulsefal.github.com/savedViews.js` | Saved-view settings, filtering, and sorting |
 | `todo-md@ertugrulsefal.github.com/taskActions.js` | Task editing, adding, toggling, and deletion |
@@ -318,7 +325,7 @@ TODO_MD_PHASE17_FIXTURE=examples/todo.md bash tests/phase17-ui.sh manual 500 lig
 | `todo-md@ertugrulsefal.github.com/fileSync.js` | The todo file: cached read, async load, atomic write, monitor |
 | `todo-md@ertugrulsefal.github.com/prefs.js` | GTK preferences window |
 | `todo-md@ertugrulsefal.github.com/stylesheet.css` | Menu styling |
-| `todo-md@ertugrulsefal.github.com/metadata.json` | Extension metadata (shell-version 46–51) |
+| `todo-md@ertugrulsefal.github.com/metadata.json` | Extension metadata and supported GNOME Shell versions |
 | `todo-md@ertugrulsefal.github.com/schemas/` | GSettings schema |
 | `tests/run_tests.mjs` | GJS unit, integration and static checks |
 | `tests/smoke.sh` | Check the extension state in the running Shell |

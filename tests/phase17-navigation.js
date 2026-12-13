@@ -34,8 +34,8 @@ async function settleFile(ext) {
 }
 
 async function submitTask(ext, root, keyboard, title, category) {
-    const entry = control(root, 'New task title');
-    assert(entryHasFocus(entry), 'The inline quick-add entry did not receive focus');
+    const entry = control(root, 'Task title');
+    assert(entryHasFocus(entry), 'The task title did not receive focus');
     entry.set_text(title);
     await press(keyboard, Clutter.KEY_Return);
     await settleFile(ext);
@@ -43,7 +43,7 @@ async function submitTask(ext, root, keyboard, title, category) {
     const errors = actors(root).filter(actor => actor instanceof St.Label && actor.mapped &&
         actor.has_style_class_name('todo-editor-message')).map(actor => actor.text);
     assert(sectionText(document, category).includes(`- [ ] ${title}\n`) && document.split(title).length === 2,
-        `Quick add did not write one task to ${category}; editor: ${control(root, 'New task title')?.get_text() ?? 'closed'}; ` +
+        `Quick add did not write one task to ${category}; editor: ${control(root, 'Task title')?.get_text() ?? 'closed'}; ` +
         `messages: ${errors.join(' | ') || '(none)'}`);
 }
 
@@ -120,8 +120,9 @@ async function testNavigation() {
         sidebar.actionButton.get_parent() === filter('Daily').get_parent(),
     'Selecting a filter did not show its adjacent actions');
     click(root, 'Add task');
-    assert(!control(root, 'New task title')?.mapped, 'Filtered quick add silently selected a category');
-    click(root, 'Add to Home');
+    click(root, 'Add to category: Choose a category');
+    click(root, 'Home');
+    control(root, 'Task title').grab_key_focus();
     await submitTask(ext, root, keyboard, 'Added from Daily', 'Home');
     assert(filter('Daily').checked, 'Quick add displaced the selected filter');
 
@@ -131,11 +132,12 @@ async function testNavigation() {
     assert(ext._file.pending && control(root, 'Add task').reactive,
         'Could not exercise quick add during the same-file refresh');
     click(root, 'Add task');
-    assert(!control(root, 'New task title')?.mapped, 'All quick add silently selected a category');
+    click(root, 'Add to category: Choose a category');
     await settleFile(ext);
-    assert(control(root, 'Add to Outside')?.mapped && control(root, 'Add task')?.reactive,
-        'Re-reading the last saved task discarded or disabled the newly opened quick add');
-    click(root, 'Add to Outside');
+    assert(control(root, 'Outside')?.mapped,
+        'Re-reading the last saved task discarded the category options');
+    click(root, 'Outside');
+    control(root, 'Task title').grab_key_focus();
     await submitTask(ext, root, keyboard, 'Added from All', 'Outside');
     select('Category: Work');
     click(root, 'Add task');
@@ -180,21 +182,23 @@ async function testNavigation() {
         read().indexOf('## Outside\n') < read().indexOf('## Home\n'),
     'Dropping Outside before Home did not change the Markdown heading order');
 
+    const defaultWidth = root.get_width();
+    ext._settings.set_int('menu-width', 650);
+    await until(() => root.get_width() > defaultWidth && sidebar.scroller.mapped,
+        'Increasing the width did not resize the panel with the sidebar visible');
     ext._settings.set_int('menu-width', 350);
-    const navigation = control(root, 'Navigation');
-    await until(() => navigation?.mapped && !sidebar.scroller.mapped,
-        'Narrow navigation was not tucked behind its toggle');
-    click(root, 'Navigation');
-    await until(() => sidebar.scroller.mapped && sidebar.actionButton.mapped,
-        'Narrow navigation did not reveal the selected category actions');
-    assert(sidebar.actionButton.get_parent() === category('Work').get_parent(),
-        'Narrow navigation displaced category actions into the header');
+    await until(() => root.get_width() === defaultWidth && sidebar.scroller.mapped &&
+        ext._menu._taskArea.mapped && sidebar.actionButton.mapped,
+    'The legacy width did not render both panes at the default width');
+    assert(!control(root, 'Navigation') &&
+        sidebar.actionButton.get_parent() === category('Work').get_parent(),
+    'The category actions are not in the permanent sidebar');
     select('Category: Home');
-    await until(() => !sidebar.scroller.mapped && navigation.has_key_focus(),
-        'Narrow selection did not close navigation and restore focus');
+    await until(() => sidebar.scroller.mapped && category('Home').has_key_focus(),
+        'Selecting a list did not focus it in the permanent sidebar');
     assert(control(root, 'Add task').mapped && control(root, 'Extension preferences').mapped,
-        'Narrow navigation displaced the primary commands');
-    console.log('Phase 17 navigation: keyboard scrolling, vertical ordering and narrow layout passed');
+        'The primary commands did not remain visible');
+    console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 
 export async function run() {

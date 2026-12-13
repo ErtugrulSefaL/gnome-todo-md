@@ -97,9 +97,9 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     click(rail, 'View: Daily');
     await readyForTaskAction();
     click(taskRow(content, 8), 'Task actions');
-    click(taskRow(content, 8), 'Edit task');
-    const edit = control(ext._management.actor, 'Task text');
-    assert(entryHasFocus(edit) && edit.get_text().startsWith('Duplicate @due(2090-12-02 at 06:15)'),
+    click(menu.box, 'Edit Task');
+    const edit = control(ext._management.actor, 'Task title');
+    assert(entryHasFocus(edit) && edit.get_text() === 'Duplicate',
         'Editing the sorted duplicate opened another task');
     edit.set_text(edit.get_text().replace('Duplicate', 'Home edited'));
     await press(keyboard, Clutter.KEY_Return);
@@ -133,8 +133,8 @@ async function exerciseViews(ext, menu, content, rail, expected) {
 
     await readyForTaskAction();
     click(taskRow(content, 4), 'Task actions');
-    click(taskRow(content, 4), 'Delete task');
-    click(taskRow(content, 4), 'Confirm delete task');
+    click(menu.box, 'Delete Task');
+    click(menu.box, 'Confirm delete task');
     expected.splice(4, 1);
     assert(read() === expected.join('\r\n'), 'Deletion changed other Markdown bytes or line endings');
     checkRows(content, dailyAfterChanges, 'Daily did not refresh after deletion');
@@ -152,8 +152,9 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     click(rail, 'Category: Work');
     checkRows(content, [2, 3, 4], 'Original category sort changed after the saved-view actions');
     click(taskRow(content, 2), 'Task actions');
-    assert(control(taskRow(content, 2), 'Reorder task')?.mapped,
-        'The ordinary category row lost its existing reorder affordance');
+    assert(!control(content, 'Reorder task') && actors(taskRow(content, 2))
+        .some(actor => actor.has_style_class_name?.('todo-task-title-target')),
+    'The ordinary category row did not move reordering to its title');
     assert(read() === expected.join('\r\n'), 'Reading views after the actions changed Markdown bytes');
     console.log('Saved views test: duplicate-title line updates, shared refresh and stale-write guard passed');
 }

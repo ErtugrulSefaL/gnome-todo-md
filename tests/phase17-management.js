@@ -163,13 +163,34 @@ export async function run() {
 
     dialog = await openDialog(ext, 'New filter');
     focusedEntry(dialog, 'Filter name').set_text(newFilter);
+    assert(actors(dialog).some(actor => actor.text === 'Match tasks') &&
+        actors(dialog).some(actor => actor.text === 'Sort results'),
+    'Filter conditions and sorting did not appear as separate form groups');
+    assert(footerButton(dialog, 'Create').has_style_class_name('todo-form-primary'),
+        'Creating the filter did not expose a primary action');
     click(dialog, /^Categories:/);
+    const categoryDivider = actors(dialog).find(actor =>
+        actor.has_style_class_name?.('todo-filter-category-divider'));
+    assert(categoryDivider?.mapped, 'The expanded category group did not show its separator');
     click(dialog, 'Category: Work');
     click(dialog, `Category: ${newCategory}`);
     click(dialog, /^Repeat filter:/);
     click(dialog, 'Repeat: Every day');
     click(dialog, /^Star filter:/);
+    const any = control(dialog, 'Star: Any');
+    const starred = control(dialog, 'Star: Starred');
+    const selectionMark = button => actors(button).find(actor =>
+        actor.has_style_class_name?.('todo-filter-option-mark'));
+    assert(!categoryDivider.mapped && any.checked && selectionMark(any).mapped &&
+        !starred.checked && !selectionMark(starred).mapped,
+    'Only the current filter choice should show the selection mark');
     click(dialog, 'Star: Starred');
+    assert(control(dialog, 'Star filter: Starred').has_key_focus(),
+        'Selecting a filter option did not focus its summary row');
+    click(dialog, /^Star filter:/);
+    assert(starred.checked && selectionMark(starred).mapped && !any.checked && !selectionMark(any).mapped,
+        'Reopening the selector did not show the newly selected option');
+    click(dialog, /^Star filter:/);
     click(dialog, /^Completion filter:/);
     click(dialog, 'Completion: Open');
     click(dialog, /^Sort order:/);
@@ -285,16 +306,13 @@ export async function run() {
     'Filter edit overwrote an unrelated settings change, changed its ID, or wrote Markdown');
 
     ext._settings.set_int('menu-width', 350);
-    const navigation = control(menu.box, 'Navigation');
-    await until(() => navigation?.mapped, 'Narrow navigation did not become available');
-    click(menu.box, 'Navigation');
     dialog = await openDialog(ext, `Actions for filter: ${renamedFilter}`);
-    assert(navigation.mapped && !ext._sidebar.scroller.mapped,
-        'The narrow editor did not retain the usual task-area layout');
+    assert(ext._sidebar.scroller.mapped && !control(menu.box, 'Navigation'),
+        'The editor hid the permanent sidebar at a legacy width');
     await press(keyboard, Clutter.KEY_Escape);
     await expectReturned(ext, `Actions for filter: ${renamedFilter}`);
     assert(ext._sidebar.scroller.mapped && control(rail, `View: ${renamedFilter}`).checked,
-        'Esc did not reopen the narrow sidebar and preserve the selected filter');
+        'Esc did not preserve the sidebar and selected filter');
 
     dialog = await openDialog(ext, `Actions for filter: ${renamedFilter}`);
     await confirmDelete(dialog);
@@ -307,6 +325,6 @@ export async function run() {
     await expectReturned(ext, 'All tasks');
     assert(!exactFilter(ext, filterId) && filterSettings(ext).length === 2 && read() === afterDeletion,
         'Confirming filter deletion did not delete only the target filter');
-    console.log('Phase 17 management: filter edits, concurrent settings, narrow focus and deletion passed');
+    console.log('Phase 17 management: filter edits, concurrent settings, permanent sidebar focus and deletion passed');
     console.log('PHASE17_MANAGEMENT_OK');
 }

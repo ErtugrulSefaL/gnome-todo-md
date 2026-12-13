@@ -7,62 +7,15 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import * as Storage from './storage.js';
 import {Sidebar, makeIconButton} from './sidebar.js';
-import {setVerticalOrientation} from './compat.js';
 import {readSavedViews, selectSavedViewTasks} from './savedViews.js';
+import {formColumn} from './panelForm.js';
 
 // The popup menu: the header, side navigation and task rows.
 export class MenuView {
     constructor(ext, onPreferences) {
         this._ext = ext;
         this._onPreferences = onPreferences;
-    }
-
-    _beginAdd() {
-        if (this._ext._activeCategory !== null) {
-            this._ext._tasks.toggleAdd(this._ext._activeCategory);
-            return;
-        }
-        const opening = !this._ext._choosingAddCategory && this._ext._addingCategory === null;
-        this._ext._closeInteractions();
-        this._ext._choosingAddCategory = opening;
-        this.refreshTodoMenu();
-    }
-
-    _showAddControls(sections, todo) {
-        const {_addingCategory: categoryName, _choosingAddCategory: choosing} = this._ext;
-        if (!choosing && categoryName === null) {
-            return;
-        }
-        const section = this._ext._contentSection;
-        this._ext._scrollWrapper.vadjustment.value = this._ext._scrollWrapper.vadjustment.lower;
-        if (!choosing) {
-            const addRow = this._ext._rowFactory.makeAddRow(categoryName, todo);
-            section.addMenuItem(addRow.row);
-            addRow.entry.grab_key_focus();
-            return;
-        }
-        const row = new PopupMenu.PopupBaseMenuItem({activate: false, can_focus: false});
-        const choices = new St.BoxLayout({x_expand: true});
-        setVerticalOrientation(choices, Clutter.Orientation.VERTICAL);
-        choices.add_child(new St.Label({text: 'Choose category'}));
-        let first = null;
-        for (const {name} of sections) {
-            const label = name || 'Unnamed category';
-            const choice = new St.Button({
-                style_class: 'todo-sidebar-choice button',
-                accessible_name: `Add to ${label}`,
-                can_focus: true,
-            });
-            const title = new St.Label({text: label});
-            title.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
-            choice.set_child(title);
-            choice.connect('clicked', () => this._ext._tasks.toggleAdd(name));
-            choices.add_child(choice);
-            first ??= choice;
-        }
-        row.add_child(choices);
-        section.addMenuItem(row);
-        first?.grab_key_focus();
+        this._statusButtons = new Map();
     }
 
     _makeLayout(menu) {
@@ -76,14 +29,9 @@ export class MenuView {
         });
         this._ext._scrollWrapper.add_child(this._ext._contentSection.actor);
         const sidebar = new Sidebar({
-            onNewCategory: () => this._ext._management.requestChange(() =>
-                this._ext._panel.open(null, 'category-create')),
+            onNewCategory: () => this._openFirstCategory(),
             onNewFilter: () => this._ext._management.requestChange(() =>
                 this._ext._savedViewPanel.open()),
-            onVisibility: showTasks => {
-                this._taskArea.visible = showTasks;
-                this._addButton.visible = showTasks;
-            },
             drag: {
                 onBegin: (name, index) => this._ext._dnd.onCategoryDragBegin(name, index),
                 onEnd: () => this._ext._dnd.onDragEnd(),
@@ -92,7 +40,6 @@ export class MenuView {
         });
         this._ext._sidebar = sidebar;
         this.header = new St.BoxLayout({style_class: 'todo-menu-header', x_expand: true});
-        this.header.add_child(sidebar.toggleButton);
         this._title = new St.Label({style_class: 'todo-menu-title', x_expand: true,
             y_align: Clutter.ActorAlign.CENTER});
         this._title.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
@@ -115,13 +62,10 @@ export class MenuView {
             can_focus: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._addButton.connect('clicked', () => this._beginAdd());
+        this._addButton.connect('clicked', () => this._openTaskForm());
         this.header.add_child(this._addButton);
         this._preferencesButton = makeIconButton('Extension preferences',
-            'preferences-system-symbolic', () => {
-                menu.close();
-                this._onPreferences();
-            });
+            'preferences-system-symbolic', () => this._openPreferences());
         this.header.add_child(this._preferencesButton);
         this._body = new St.BoxLayout({style_class: 'todo-menu-body', x_expand: true});
         this._taskArea = new St.Widget({layout_manager: new Clutter.BinLayout(),
@@ -133,16 +77,21 @@ export class MenuView {
         menu.box.add_child(this._body);
     }
 
+    get width() {
+        return Math.max(500, this._ext._settings.get_int('menu-width'));
+    }
+
     resize() {
+        this.closeTaskActions();
         if (!this._body) {
             return;
         }
-        const width = this._ext._settings.get_int('menu-width');
+        const width = this.width;
         const height = this._ext._settings.get_int('max-menu-height');
         this._ext._indicator.menu.box.set_style(`width: ${width}px; max-width: ${width}px;`);
         this._ext._scrollWrapper.set_style(`max-height: ${height}px;`);
         this._taskArea.set_style(`max-height: ${height}px;`);
-        this._ext._sidebar.setSize(width, height);
+        this._ext._sidebar.setMaxHeight(height);
     }
 
     _updateHeader(title, tasks, canAdd) {
@@ -159,64 +108,277 @@ export class MenuView {
             ? 'todo-progress-track todo-progress-zero' : 'todo-progress-track');
         this.progressFill.set_width(total ? Math.round(44 * done / total) : 0);
         const editing = this._ext._management.actor !== null;
-        this._addButton.set_reactive(canAdd && !editing);
-        this._addButton.set_can_focus(canAdd && !editing);
+        const canResume = !editing && this._ext._tasks.hasDraft;
+        this._addButton.label = canResume ? 'Resume draft' : '+ Add task';
+        this._addButton.accessible_name = canResume ? 'Resume draft' : 'Add task';
+        this._addButton.set_reactive((canAdd || canResume) && !editing);
+        this._addButton.set_can_focus((canAdd || canResume) && !editing);
         this._preferencesButton.set_reactive(!editing);
         this._preferencesButton.set_can_focus(!editing);
     }
 
-    // One button filling the row; CSS fixes the row's height.
-    makeEmptyStateRow() {
-        // Non-reactive so the row does not double the button's hover tint.
+    _openTaskForm(fromStatus = false) {
+        this._ext._tasks.openAdd(this._ext._activeCategory, this._ext._file.read(), fromStatus);
+    }
+
+    _openFirstCategory(origin = 'category-create') {
+        this._ext._management.requestChange(() => this._ext._panel.open(null, origin));
+    }
+
+    _openPreferences() {
+        this._ext._indicator.menu.close();
+        this._onPreferences();
+    }
+
+    _retryFile() {
+        if (!this._ext._file.pending) {
+            this._ext._loadTodo({rewatch: true});
+            this.refreshTodoMenu();
+        }
+    }
+
+    _showStatus(title, description, actions, stackActions = false) {
         const row = new PopupMenu.PopupBaseMenuItem({
-            activate: false,
-            can_focus: false,
-            reactive: false,
+            activate: false, can_focus: false, reactive: false,
             style_class: 'todo-empty-row',
         });
         row.set_x_expand(true);
-        // A Button, not the row: activating a menu item would close the menu.
-        const button = new St.Button({
-            style_class: 'todo-empty-hint',
-            x_expand: true,
-            y_expand: true,
-            accessible_name: 'Create your first category',
-        });
-        const box = new St.BoxLayout({
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        setVerticalOrientation(box, Clutter.Orientation.VERTICAL);
-        box.add_child(new St.Label({
-            text: 'No categories yet',
-            style_class: 'todo-empty-title',
-            x_align: Clutter.ActorAlign.CENTER,
-        }));
-        box.add_child(new St.Label({
-            text: 'Create your first category',
-            style_class: 'todo-empty-link',
-            x_align: Clutter.ActorAlign.CENTER,
-        }));
-        button.set_child(box);
-        button.connect('clicked', () => this._ext._panel.open(null, 'category-create'));
-        row.add_child(button);
-        return row;
+        const column = formColumn('todo-status-content');
+        const addLabel = (text, styleClass) => {
+            const label = new St.Label({text, style_class: styleClass});
+            label.clutter_text.set_line_wrap(true);
+            column.add_child(label);
+        };
+        addLabel(title, 'todo-empty-title');
+        if (description) {
+            addLabel(description, 'todo-status-description');
+        }
+        const buttons = stackActions ? formColumn('todo-status-actions')
+            : new St.BoxLayout({style_class: 'todo-status-actions'});
+        for (const [index, [label, activate]] of actions.entries()) {
+            const button = new St.Button({label, accessible_name: label, can_focus: true,
+                style_class: 'button todo-editor-button'});
+            if (index === 0) {
+                button.add_style_class_name('todo-form-primary');
+            }
+            button.set_x_align(Clutter.ActorAlign.START);
+            button.connect('clicked', activate);
+            this._statusButtons.set(label, button);
+            buttons.add_child(button);
+        }
+        column.add_child(buttons);
+        row.add_child(column);
+        this._ext._contentSection.addMenuItem(row);
     }
 
-    // Shown while the async read runs: the Shell will not open an empty menu.
-    makePlaceholderRow(text = 'Loading…') {
-        const row = new PopupMenu.PopupBaseMenuItem({
-            activate: false,
-            can_focus: false,
-            reactive: false,
-            style_class: 'todo-empty-row',
+    _showContentStatus(todo, emptyDocument, rows, visibleSections) {
+        const preferences = ['Open Preferences', () => this._openPreferences()];
+        const create = ['Create your first category', () => this._openFirstCategory('first-category')];
+        const add = [this._addButton.accessible_name, () => this._openTaskForm(true)];
+        if (this._ext._file.waitingForContent) {
+            this._showStatus('Loading tasks…', null, [preferences]);
+        } else if (!todo.ok && todo.missing) {
+            this._showStatus('Todo file not found', 'Saving your first category creates the todo file.',
+                [create, preferences], true);
+        } else if (!todo.ok) {
+            this._showStatus('Could not read the todo file', 'Try again or check the file path in Preferences.',
+                [['Retry', () => this._retryFile()], preferences]);
+        } else if (rows?.length === 0) {
+            this._showStatus('No matching tasks', null,
+                [['Show all tasks', () => this.switchTo(null)]]);
+        } else if (emptyDocument) {
+            this._showStatus('No categories yet', 'Create a category to start adding tasks.', [create]);
+        } else if (!rows && visibleSections.every(({tasks}) => tasks.length === 0)) {
+            this._showStatus('No tasks yet', this._ext._activeCategory === null
+                ? 'Choose a category for your first task.' : 'Add the first task to this category.', [add]);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    get taskActionsOpen() {
+        return this._taskActions !== null && this._taskActions !== undefined;
+    }
+
+    toggleTaskActions(anchor, create) {
+        const isOpen = this._taskActions?.anchor === anchor;
+        this.closeTaskActions(isOpen);
+        if (isOpen) {
+            return;
+        }
+
+        const area = this._taskArea;
+        if (!area.contains(anchor)) {
+            return;
+        }
+        const listAdjustment = this._ext._scrollWrapper.vadjustment;
+        const areaBox = area.get_allocation_box();
+        const areaWidth = areaBox.x2 - areaBox.x1;
+        const areaHeight = areaBox.y2 - areaBox.y1;
+        const anchorBox = anchor.get_allocation_box();
+        const anchorHeight = anchorBox.y2 - anchorBox.y1;
+        const anchorTop = () => {
+            let top = -listAdjustment.value;
+            for (let actor = anchor; actor !== area; actor = actor.get_parent()) {
+                top += actor.get_allocation_box().y1;
+            }
+            return top;
+        };
+        const anchorRight = () => {
+            const [areaX] = area.get_transformed_position();
+            const [x] = anchor.get_transformed_position();
+            const [width] = anchor.get_transformed_size();
+            const right = x + width - areaX;
+            return right > 0 && right <= areaWidth ? right : areaWidth - 4;
+        };
+        const top = anchorTop();
+        const width = Math.min(248, areaWidth - 8);
+        const maxHeight = areaHeight - anchorHeight - 12;
+        if (width <= 0 || maxHeight <= 0) {
+            return;
+        }
+        const {content, first} = create(() => this.closeTaskActions(true));
+        const layer = new St.Widget({layout_manager: new Clutter.FixedLayout(),
+            x_expand: true, y_expand: true});
+        const scroll = new St.ScrollView({
+            style_class: 'todo-task-popover',
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            hscrollbar_policy: St.PolicyType.NEVER,
+            clip_to_allocation: true,
+            reactive: true,
         });
-        row.add_child(new St.Label({
-            text,
-            style_class: 'todo-empty-title',
-            x_align: Clutter.ActorAlign.CENTER,
-        }));
-        return row;
+        scroll.add_child(content);
+        layer.add_child(scroll);
+        area.add_child(layer);
+        const [, naturalHeight] = content.get_preferred_height(width - 12);
+        const height = Math.min(maxHeight, naturalHeight + 12);
+        const below = top + anchorHeight + 4;
+        const maxX = areaWidth - width - 4;
+        const maxY = areaHeight - height - 4;
+        const oldScroll = listAdjustment.value;
+        const shift = top < 4 ? top - 4 : Math.max(0, below - maxY);
+        const targetScroll = Math.max(listAdjustment.lower, oldScroll + shift);
+        const extraSpace = targetScroll + listAdjustment.page_size - listAdjustment.upper;
+
+        const horizontalPosition = () => Math.max(4, Math.min(anchorRight() - width, maxX));
+        const actions = {anchor, layer, scroll, placing: true, placementId: 0, alignId: 0, spacer: null,
+            previousScroll: oldScroll, placedScroll: oldScroll};
+        const setPosition = (x, y) => {
+            if (x !== actions.x || y !== actions.y) {
+                actions.x = x;
+                actions.y = y;
+                scroll.set_position(x, y);
+            }
+        };
+        const align = () => {
+            const [, anchorY] = anchor.get_transformed_position();
+            const [, buttonHeight] = anchor.get_transformed_size();
+            const [, areaY] = area.get_transformed_position();
+            const y = Math.round(anchorY + buttonHeight - areaY + 4);
+            if (y >= 4) {
+                setPosition(Math.round(horizontalPosition()), y);
+            }
+        };
+        setPosition(horizontalPosition(), below - (targetScroll - oldScroll));
+        scroll.set_size(width, height);
+        this._taskActions = actions;
+        const queueAlignment = () => {
+            if (actions.placing || actions.alignId) {
+                return;
+            }
+            actions.alignId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                actions.alignId = 0;
+                align();
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        area.connectObject('notify::allocation', queueAlignment, layer);
+        anchor.connectObject('notify::allocation', queueAlignment, layer);
+        const place = () => {
+            listAdjustment.value = targetScroll;
+            actions.placedScroll = listAdjustment.value;
+            setPosition(horizontalPosition(), anchorTop() + anchorHeight + 4);
+            actions.placementId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                actions.placementId = 0;
+                align();
+                actions.placing = false;
+                first.grab_key_focus();
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        if (shift > 0 && extraSpace > 0) {
+            // The last row needs scroll space below it for its menu.
+            const spacer = new St.Widget({height: Math.ceil(extraSpace), reactive: false, can_focus: false});
+            actions.spacer = spacer;
+            const allocationId = spacer.connect('notify::allocation', () => {
+                spacer.disconnect(allocationId);
+                actions.placementId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                    actions.placementId = 0;
+                    place();
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+            this._ext._contentSection.box.add_child(spacer);
+        } else {
+            place();
+        }
+        global.stage.connectObject('notify::key-focus', () => {
+            const focused = global.stage.get_key_focus();
+            if (!focused || !content.contains(focused) || !focused.has_allocation()) {
+                return;
+            }
+            const [, focusY] = focused.get_transformed_position();
+            const [, viewportY] = scroll.get_transformed_position();
+            const adjustment = scroll.vadjustment;
+            if (focusY < viewportY) {
+                adjustment.value += focusY - viewportY;
+            } else if (focusY + focused.get_height() > viewportY + adjustment.page_size) {
+                adjustment.value += focusY + focused.get_height() - viewportY - adjustment.page_size;
+            }
+        }, layer);
+    }
+
+    closeTaskActions(restoreFocus = false) {
+        const actions = this._taskActions;
+        if (!actions) {
+            return;
+        }
+        this._taskActions = null;
+        for (const id of [actions.placementId, actions.alignId]) {
+            if (id) {
+                GLib.Source.remove(id);
+            }
+        }
+        actions.layer.destroy();
+        const adjustment = this._ext._scrollWrapper.vadjustment;
+        if (adjustment.value === actions.placedScroll) {
+            adjustment.value = actions.previousScroll;
+        }
+        actions.spacer?.destroy();
+        if (restoreFocus && actions.anchor.mapped) {
+            actions.anchor.grab_key_focus();
+        }
+    }
+
+    handleTaskActionsEvent(event) {
+        if (!this._taskActions) {
+            return false;
+        }
+        const type = event.type();
+        if (type === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
+            this.closeTaskActions(true);
+            return true;
+        }
+        if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN ||
+            type === Clutter.EventType.SCROLL) {
+            const source = event.get_source();
+            const {anchor, scroll} = this._taskActions;
+            if (source && !anchor.contains(source) && !scroll.contains(source)) {
+                this.closeTaskActions();
+            }
+        }
+        return false;
     }
 
     categoryNames() {
@@ -228,9 +390,7 @@ export class MenuView {
     }
 
     showManagement(actor) {
-        this._ext._closeInteractions();
         this._taskArea.add_child(actor);
-        this._ext._sidebar.closeNarrow();
         this.refreshTodoMenu();
     }
 
@@ -240,7 +400,13 @@ export class MenuView {
             this._ext._activeViewId = filter;
         }
         this.refreshTodoMenu();
-        if (focus?.task) {
+        if (focus === 'first-category') {
+            const status = this._statusButtons.get('Create your first category');
+            (status ?? this._ext._sidebar.newCategoryButton).grab_key_focus();
+        } else if (focus?.add) {
+            const status = focus.fromStatus ? this._statusButtons.get(this._addButton.accessible_name) : null;
+            (status ?? this._addButton).grab_key_focus();
+        } else if (focus?.task) {
             const {task, key} = focus;
             const row = this._ext._contentSection.box.get_children().find(actor =>
                 actor._todoIndex === task.index && actor._todoRaw === task.raw);
@@ -255,7 +421,6 @@ export class MenuView {
     }
 
     switchTo(categoryName) {
-        this._ext._closeInteractions();
         this._ext._activeCategory = categoryName;
         this._ext._activeViewId = null;
         // Scroll position is not reset: the persistent wrapper keeps it.
@@ -264,7 +429,6 @@ export class MenuView {
     }
 
     switchToSavedView(id) {
-        this._ext._closeInteractions();
         this._ext._activeCategory = null;
         this._ext._activeViewId = id;
         this.refreshTodoMenu();
@@ -272,6 +436,7 @@ export class MenuView {
     }
 
     refreshTodoMenu() {
+        this.closeTaskActions();
         const todo = this._ext._file.read();
         // The monitor compares against this so our own writes do not rebuild.
         this._ext._file.noteShown();
@@ -294,13 +459,14 @@ export class MenuView {
         if (this._ext._activeViewId !== null && !activeView) {
             this._ext._activeViewId = null;
             this._ext._activeCategory = null;
-            this._ext._closeInteractions();
         }
         const menu = this._ext._indicator.menu;
         if (!this._body) {
             this._makeLayout(menu);
             this.resize();
         }
+        const previousAction = [...this._statusButtons].find(([, button]) => button.has_key_focus())?.[0];
+        this._statusButtons.clear();
         this._ext._management.unlockTaskFocus();
         this._ext._contentSection.removeAll();
 
@@ -312,14 +478,7 @@ export class MenuView {
             && !sections.some(section => section.name === this._ext._activeCategory)) {
             this._ext._activeCategory = ALL_TAB;
         }
-        if (this._ext._addingCategory !== null
-            && !sections.some(({name}) => name === this._ext._addingCategory)) {
-            this._ext._closeInteractions();
-        }
-
         const sidebar = this._ext._sidebar;
-        sidebar.setSize(this._ext._settings.get_int('menu-width'),
-            this._ext._settings.get_int('max-menu-height'));
         sidebar.refill({
             sections: emptyDocument ? [] : sections,
             colors: prunedColors,
@@ -328,24 +487,19 @@ export class MenuView {
             filterId: this._ext._activeViewId,
             editing: this._ext._management.target,
             managementOpen: this._ext._management.actor !== null,
-            onSelect: name => this._ext._management.requestChange(() => {
-                sidebar.closeNarrow();
-                this.switchTo(name);
-            }),
+            onSelect: name => this._ext._management.requestChange(() => this.switchTo(name), {navigation: true}),
             onCategoryActions: name => this._ext._management.requestChange(() =>
                 this._ext._panel.open(name)),
             onCategoryContext: name => this._ext._management.requestChange(() => {
                 this.switchTo(name);
                 this._ext._panel.open(name);
             }),
-            onFilter: id => this._ext._management.requestChange(() => {
-                sidebar.closeNarrow();
-                this.switchToSavedView(id);
-            }),
+            onFilter: id => this._ext._management.requestChange(() => this.switchToSavedView(id), {navigation: true}),
             onFilterActions: () => this._ext._management.requestChange(() =>
                 this._ext._savedViewPanel.open(this._ext._activeViewId)),
         });
-        sidebar.setEmptyState(emptyDocument);
+        const waiting = this._ext._file.waitingForContent;
+        sidebar.setCategoryCreation(!waiting && (todo.ok || todo.missing), emptyDocument);
 
         const contentSection = this._ext._contentSection;
         const visibleSections = emptyDocument ? [] : this._ext._activeCategory === ALL_TAB
@@ -354,24 +508,32 @@ export class MenuView {
         this._updateHeader(activeView?.name ?? this._ext._activeCategory ?? 'All tasks',
             filteredRows ? filteredRows.map(({task}) => task)
                 : visibleSections.flatMap(({tasks}) => tasks),
-            todo.ok && !emptyDocument);
+            todo.ok && !waiting && !emptyDocument);
         this._ext._savedViewPanel.updateCategories(todo.ok && !this._ext._file.waitingForContent
             ? doc.categories.map(({name}) => name) : null);
 
         // A keyboard-move target takes the focus back; consumed here, never left set.
         const focusTarget = this._ext._focusIndex;
         this._ext._focusIndex = -1;
-        this._showAddControls(sections, todo);
+        if (this._showContentStatus(todo, emptyDocument, filteredRows, visibleSections)) {
+            this._ext._management.lockTaskFocus();
+            if (!this._ext._management.actor) {
+                const action = this._statusButtons.get(previousAction);
+                if (action) {
+                    action.grab_key_focus();
+                } else if (previousAction || focusTarget !== -1) {
+                    sidebar.focusSelection();
+                }
+            }
+            return;
+        }
+        if (previousAction && !this._ext._management.actor) {
+            sidebar.focusSelection();
+        }
         if (filteredRows) {
             this._showSavedView(filteredRows, prunedColors, todo, focusTarget);
             this._ext._management.lockTaskFocus();
             return;
-        }
-
-        if (emptyDocument) {
-            contentSection.addMenuItem(this._ext._file.waitingForContent
-                ? this.makePlaceholderRow()
-                : this.makeEmptyStateRow());
         }
 
         let focusRow = null;
@@ -388,7 +550,7 @@ export class MenuView {
             label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
             const colorCss = Storage.categoryColorCss(section.name, prunedColors);
             const headerStyle
-                = `max-width: ${this._ext._settings.get_int('menu-width')}px;`;
+                = `max-width: ${this.width}px;`;
             label.set_style(headerStyle + (colorCss || ''));
             label.set_x_expand(true);
             header.add_child(label);
@@ -411,11 +573,6 @@ export class MenuView {
     }
 
     _showSavedView(rows, colors, todo, focusTarget) {
-        if (rows.length === 0) {
-            const row = this.makePlaceholderRow(this._ext._file.waitingForContent ? 'Loading…'
-                : (todo.ok ? 'No matching tasks' : 'Could not read tasks'));
-            this._ext._contentSection.addMenuItem(row);
-        }
         let focusRow = null;
         for (const {task, categoryName} of rows) {
             const taskRow = this._addTaskRow(task, categoryName, colors, todo, true);

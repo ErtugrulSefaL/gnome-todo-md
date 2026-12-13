@@ -1,8 +1,7 @@
-import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
-import {setVerticalOrientation} from './compat.js';
+import {formColumn, formField} from './panelForm.js';
 import {renameSavedViewCategory} from './savedViews.js';
 import * as Storage from './storage.js';
 
@@ -14,8 +13,11 @@ export class CategoryPanel {
     open(categoryName = null, origin = 'category-action') {
         const ext = this._ext;
         const base = ext._file.read();
-        const categories = Storage.parseDocument(base.raw).categories;
         const creating = categoryName === null;
+        if (ext._file.waitingForContent || (!base.ok && !(creating && base.missing))) {
+            return;
+        }
+        const categories = Storage.parseDocument(base.raw).categories;
         const category = categories.find(({name}) => name === categoryName);
         if (!creating && !category) {
             return;
@@ -23,8 +25,7 @@ export class CategoryPanel {
         const oldColor = creating ? null : Storage.categoryColorHex(categoryName, this._colors());
         let color = creating ? Storage.nextCategoryColor(categories.length) : oldColor;
         const initialColor = color;
-        const form = new St.BoxLayout({style_class: 'todo-management-form'});
-        setVerticalOrientation(form, Clutter.Orientation.VERTICAL);
+        const form = formColumn();
         const entry = new St.Entry({
             text: categoryName ?? '',
             hint_text: 'Category name',
@@ -35,10 +36,8 @@ export class CategoryPanel {
         if (category?.implicit) {
             entry.clutter_text.set_editable(false);
         }
-        form.add_child(new St.Label({text: 'Name'}));
-        form.add_child(entry);
-        form.add_child(new St.Label({text: 'Color'}));
-        form.add_child(this._makePalette(color, next => (color = next)));
+        form.add_child(formField('Name', entry));
+        form.add_child(formField('Color', this._makePalette(color, next => (color = next))));
 
         ext._management.open({
             title: creating ? 'New category' : `Edit category · ${categoryName}`,

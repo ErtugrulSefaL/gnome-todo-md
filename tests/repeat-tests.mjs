@@ -1,6 +1,6 @@
 import {getTaskRepeatSummary, nextOccurrence, parseRepeat, toggleScheduledTask, validateRepeatDraft}
     from '../todo-md@ertugrulsefal.github.com/repeat.js';
-import {makeRepeatInputs} from '../todo-md@ertugrulsefal.github.com/repeatEditor.js';
+import {draftIsDirty, makeDraft, taskDraftText} from '../todo-md@ertugrulsefal.github.com/taskDraft.js';
 
 export function testRepeat(record) {
     const at = date => new Date(`${date}T12:00:00`);
@@ -70,22 +70,29 @@ export function testRepeat(record) {
         validateRepeatDraft('New task', daily) === 'Repeat requires a start date.' &&
         validateRepeatDraft('New task @start(2026-12-01)', daily) === null);
 
-    const entries = new Map();
-    const repeatEditor = makeRepeatInputs({
-        box: {add_child() {}}, values: [], getRaw: () => 'No dates', onSubmit() {},
-        makeEntry(name, _hint, value) {
-            const entry = {value, get_text() { return this.value; }};
-            entries.set(name, entry);
-            return entry;
-        },
-        makeLabel() {}, onEntryReturn() {},
-    });
-    const missingStart = repeatEditor.getValue();
-    entries.get('Start date').value = '2026-12-01';
-    entries.get('Repeat interval').value = '3d';
-    const entered = repeatEditor.getValue();
-    record('repeat: no-date editor focuses and requires a start date and proposes both tags in one save',
-        repeatEditor.entry === entries.get('Start date') && !!missingStart.error && entered.value === daily &&
-        entered.companion.length === 1 && entered.companion[0].key === 'start' &&
-        entered.companion[0].value === '2026-12-01');
+    const draft = makeDraft(null, 'Work', {raw: ''});
+    draft.title = 'Draft task';
+    Object.assign(draft.fields.repeat, {enabled: true, interval: '3'});
+    const missingStart = taskDraftText(draft);
+    draft.fields.start.date = '2026-12-01';
+    const entered = taskDraftText(draft);
+    record('task draft: a repeat and its basis date are validated and serialized together',
+        missingStart.field === 'repeat' && entered.raw === `Draft task @start(2026-12-01) @repeat(${daily})`);
+
+    const raw = 'Existing @due(2090-12-05 at 17:30) @unrelated(keep) @notifyid(existing) @starred(true)';
+    const edit = makeDraft({text: 'Existing', raw}, 'Work', {raw: ''});
+    record('task draft: opening the editor leaves existing text and metadata unchanged',
+        !draftIsDirty(edit) && taskDraftText(edit).raw === raw);
+    edit.title = 'Renamed';
+    edit.fields.due.time.hour = '99';
+    const badHour = taskDraftText(edit);
+    edit.fields.due.time.hour = '8';
+    edit.fields.notify = [
+        {kind: 'fixed', date: '2090-12-01', time: {hour: '6', minute: '5'}},
+        {kind: 'before-due', offset: {amount: '2', unit: 'h'}, every: {amount: '3', unit: 'm'}},
+    ];
+    record('task draft: time validation and structured reminders keep unrelated tags and identity',
+        badHour.field === 'due' && taskDraftText(edit).raw ===
+        'Renamed @due(2090-12-05 at 08:30) @unrelated(keep) @notifyid(existing) @starred(true)' +
+        ' @notify(on=2090-12-01 at 06:05 & before=due,offset=2h,every=3m)');
 }

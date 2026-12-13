@@ -4,6 +4,26 @@ All notable changes to the Todo extension are documented in this file.
 The project uses Semantic Versioning (0.y.z until 1.0.0). A version is assigned
 when a work unit is completed and approved.
 
+## 0.29.0 - 2026-12-14
+
+### Changed
+
+- Keep the sidebar visible and migrate menu widths below 500 px to the
+  supported minimum.
+- Use a shared task form for new tasks, edits, and tag shortcuts. Set dates
+  in a calendar, adjust the time, and configure reminders and repeat rules
+  with dedicated controls. Resume an unsaved task after switching lists or
+  reopening the panel in the same Shell session.
+- Hold a task title to reorder it. The task menu opens below its button and
+  includes edit, delete, and scheduling actions.
+- Show a next action for empty categories and filters, missing files, and read
+  errors. Keep the current list visible during background refreshes.
+
+### Compatibility
+
+- This release declares GNOME Shell 50. The release candidate was tested
+  in an isolated GNOME 50.1 Wayland session.
+
 ## 0.28.0 - 2026-12-08
 
 ### Added

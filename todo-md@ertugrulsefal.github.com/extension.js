@@ -36,19 +36,14 @@ export default class TodoExtension extends Extension {
         this._menu = new MenuView(this, () => this.openPreferences());
         this._savedViewPanel = new SavedViewPanel(this);
         this._activeViewId = null;
-        // Single-interaction invariant; the instance survives disable/enable.
-        this._closeInteractions();
         // Live-rewire: when the configured path changes, watch the new file.
         this._settingsSignal = this._settings.connect('changed::todo-file-path',
             () => {
-                this._closeInteractions();
-                this._file.unwatch();
-                this._file.watch(() => this._loadTodo());
                 // The new path is not in the cache: clear and read.
                 this._file.clear();
                 this._notifications.refresh({raw: '', ok: false},
                     resolveTodoPath(this._settings.get_string('todo-file-path')));
-                this._loadTodo();
+                this._loadTodo({rewatch: true});
                 this._menu.refreshTodoMenu();
             });
         // prefs writes the colour map live.
@@ -77,6 +72,9 @@ export default class TodoExtension extends Extension {
 
         // The panel manager connects its Escape handler when the indicator is registered.
         this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
+            if (this._menu.handleTaskActionsEvent(event)) {
+                return Clutter.EVENT_STOP;
+            }
             if (!this._management?.actor || event.type() !== Clutter.EventType.KEY_PRESS
                 || event.get_key_symbol() !== Clutter.KEY_Escape) {
                 return Clutter.EVENT_PROPAGATE;
@@ -92,7 +90,7 @@ export default class TodoExtension extends Extension {
                 if (open) {
                     // Re-read in the background; the callback refreshes, and an
                     // interaction just opened survives it.
-                    this._loadTodo({closeInteractions: false});
+                    this._loadTodo();
                     // GLib.idle_add takes (priority, func); the id is kept so
                     // disable() can cancel a pending idle.
                     if (this._openIdleId) {
@@ -100,25 +98,28 @@ export default class TodoExtension extends Extension {
                     }
                     this._openIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
                         this._openIdleId = 0;
-                        this._menu.refreshTodoMenu();
+                        if (!this._menu.taskActionsOpen) {
+                            this._menu.refreshTodoMenu();
+                        }
                         return GLib.SOURCE_REMOVE;
                     });
                 } else {
-                    // Closed: no interaction may survive into the next open.
+                    this._tasks.pauseDraft();
                     this._management?.destroy();
-                    this._closeInteractions();
-                    this._sidebar?.closeNarrow();
+                    this._menu.closeTaskActions();
                     this._focusIndex = -1;
                 }
             });
 
         // The actions are injected so rowFactory.js keeps no extension state.
         this._rowFactory = new RowFactory({
-            menuWidth: this._settings.get_int('menu-width'),
+            menuWidth: () => this._menu.width,
             onToggle: (index, snapshot) => this._tasks.toggleTask(index, snapshot),
             onToggleStar: (task, snapshot) => this._tasks.toggleTaskStar(task, snapshot),
             onEdit: (task, snapshot) => this._tasks.startEditing(task, snapshot),
-            onEditTag: (task, snapshot, key) => this._tasks.startTagEditing(task, snapshot, key),
+            onEditTag: (task, snapshot, key, fromMenu) =>
+                this._tasks.startTagEditing(task, snapshot, key, fromMenu),
+            onTaskActions: (anchor, create) => this._menu.toggleTaskActions(anchor, create),
             onDelete: (index, snapshot) => this._tasks.deleteTask(index, snapshot),
             onMove: (index, categoryName, direction, snapshot) =>
                 this._dnd.moveTask(index, categoryName, direction, snapshot),
@@ -126,8 +127,6 @@ export default class TodoExtension extends Extension {
                 this._dnd.onDragBegin(index, categoryName, snapshot),
             onDragEnd: () => this._dnd.onDragEnd(),
             onDrop: (toIndex, toCategory) => this._dnd.onDrop(toIndex, toCategory),
-            onAddTask: (text, categoryName, snapshot, request) =>
-                this._tasks.addTask(text, categoryName, snapshot, request),
         });
 
         Main.panel.addToStatusArea(this.uuid, this._indicator);
@@ -143,11 +142,8 @@ export default class TodoExtension extends Extension {
         this._colorSchemeSignal = St.Settings.get().connect(
             'notify::color-scheme', () => this._applyColorScheme());
 
-        // Watch the file so external edits appear live, without a reload.
-        this._file.watch(() => this._loadTodo());
-
-        // Read first so the pre-fill shows the placeholder row.
-        this._loadTodo();
+        // Read first so the pre-fill shows the loading state.
+        this._loadTodo({rewatch: true});
 
         // GNOME Shell does not show an empty popup menu, so pre-fill it.
         this._menu.refreshTodoMenu();
@@ -206,6 +202,7 @@ export default class TodoExtension extends Extension {
         }
         this._settings.disconnect(this._viewsSignal);
         this._viewsSignal = null;
+        this._menu.closeTaskActions();
         this._management.destroy();
         this._management = null;
         this._savedViewPanel = null;
@@ -250,18 +247,19 @@ export default class TodoExtension extends Extension {
         }
         this._sidebar = null;
         this._menu = null;
+        this._tasks = null;
         this._settings = null;
     }
 
-    _loadTodo({closeInteractions = true} = {}) {
+    _loadTodo({rewatch = false} = {}) {
+        if (rewatch) {
+            this._file.watch(() => this._loadTodo());
+        }
         this._file.load((snapshot, path) => {
             if (!this._indicator) {
                 return;
             }
             this._refreshNotifications(snapshot, path);
-            if (closeInteractions) {
-                this._closeInteractions();
-            }
             this._menu.refreshTodoMenu();
         });
     }
@@ -274,11 +272,6 @@ export default class TodoExtension extends Extension {
             }
             return result;
         });
-    }
-
-    _closeInteractions() {
-        this._addingCategory = null;
-        this._choosingAddCategory = false;
     }
 
 }
