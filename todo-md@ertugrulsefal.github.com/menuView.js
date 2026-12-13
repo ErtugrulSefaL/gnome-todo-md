@@ -185,7 +185,8 @@ export class MenuView {
                 'Saving a task creates your Markdown file. Start in General or create a category.',
                 [add, create, preferences], true);
         } else if (!todo.ok) {
-            this._showStatus('Could not read the todo file', 'Check the path in Preferences and make sure the file is UTF-8 text.',
+            this._showStatus('Could not read the todo file',
+                'Check the path in Preferences and make sure the file is UTF-8 text.',
                 [['Retry', () => this._retryFile()], preferences]);
         } else if (rows?.length === 0) {
             this._showStatus('No matching tasks', null,
@@ -194,7 +195,7 @@ export class MenuView {
             this._showStatus('Add your first task', 'Start in General or create a category.',
                 [add, create], true);
         } else if (!rows && visibleSections.every(({tasks}) => tasks.length === 0)) {
-            this._showStatus('No tasks yet', this._ext._activeCategory === null
+            this._showStatus('No tasks yet', visibleSections.length > 1
                 ? 'Choose a category for your first task.' : 'Add the first task to this category.', [add]);
         } else {
             return false;
