@@ -100,9 +100,15 @@ async function testStates() {
     await expect('Add your first task');
     action('Add task').grab_key_focus();
     const ctrl = state => keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L, state);
-    ctrl(Clutter.KeyState.PRESSED);
-    await press(keyboard, Clutter.KEY_n);
-    ctrl(Clutter.KeyState.RELEASED);
+    const quickAdd = async () => {
+        ctrl(Clutter.KeyState.PRESSED);
+        try {
+            await press(keyboard, Clutter.KEY_n);
+        } finally {
+            ctrl(Clutter.KeyState.RELEASED);
+        }
+    };
+    await quickAdd();
     await until(() => ext._management.actor && entryHasFocus(control(ext._management.actor, 'Task title')),
         'Ctrl+N did not focus a new task');
     control(ext._management.actor, 'Task title').set_text('My first task');
@@ -172,9 +178,17 @@ async function testStates() {
     await until(() => actors(content).some(actor => actor._todoIndex === 2),
         'Retry did not restore the recovered task');
     assert(control(sidebar, 'All tasks').has_key_focus(), 'Recovery lost navigation focus');
-    await keyActivate(control(menu.box, 'Resume draft'));
+    assert(control(menu.box, 'Resume draft')?.reactive, 'Resume draft is unavailable');
+    await quickAdd();
     assert(control(ext._management.actor, 'Task title').get_text() === 'Pending title' &&
         !read(blockedPath).includes('Pending title'), 'Read error or retry lost or wrote the draft');
+
+    menu.close(false);
+    menu.open(false);
+    await waitFile();
+    await keyActivate(control(menu.box, 'Resume draft'));
+    assert(control(ext._management.actor, 'Task title').get_text() === 'Pending title' &&
+        !read(blockedPath).includes('Pending title'), 'The keyboard resume button lost or wrote the draft');
 
     console.log('PHASE18_STATES_OK');
 }

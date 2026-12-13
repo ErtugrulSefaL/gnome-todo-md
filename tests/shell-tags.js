@@ -294,6 +294,7 @@ async function testNotifications(ext, manager) {
         assert(pending && oldFile.pending, 'No pending read was staged for shutdown');
         assert(manager.disableExtension(UUID), 'The isolated extension failed to disable');
         await until(() => !ext._indicator, 'The isolated extension failed to tear down');
+        assert(!ext._captureSignal && !ext._openSignal, 'Disable retained a panel signal');
         assert(pending.is_cancelled() && !oldFile.pending && !oldFile._monitor,
             'Disable left a read or file monitor active');
         assert(!oldScheduler._timer && !oldScheduler._source && !Main.messageTray.getSources().includes(source),
@@ -301,6 +302,9 @@ async function testNotifications(ext, manager) {
         assert(manager.enableExtension(UUID), 'The isolated extension failed to re-enable');
         await until(() => ext._indicator && ext._file.read().raw === renamed,
             'The re-enabled extension failed to read its fixture');
+        ext._indicator.menu.open(false);
+        await until(() => ext._indicator.menu.isOpen && !ext._file.pending && ext._sidebar.bar.mapped,
+            'Panel did not reopen after re-enable');
         assert(!ext._notifications._source, 'Re-enable replayed an already delivered reminder');
     }
     await smoke();

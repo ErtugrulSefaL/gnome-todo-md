@@ -1,7 +1,8 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
-import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 import St from 'gi://St';
+
+import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -234,7 +235,8 @@ async function testNavigation() {
         pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         await sleep(100);
     };
-    await until(() => category('Home').mapped && category('Home').has_allocation() && inScrollView(category('Home'), sidebar.scroller),
+    await until(() => category('Home').mapped && category('Home').has_allocation() &&
+        inScrollView(category('Home'), sidebar.scroller),
         'Home is not visible after the conflict');
     const source = category('Home');
     const [left, top] = source.get_transformed_position();
@@ -244,7 +246,7 @@ async function testNavigation() {
     await move(x, y);
     const [px, py] = global.get_pointer();
     const hit = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py);
-    assert(hit && source.contains(hit), ['Pointer missed category', x, y, px, py, hit, hit?.get_parent(), menu.isOpen, source.mapped, source.reactive].join(' '));
+    assert(hit && source.contains(hit), ['Pointer missed category', x, y, px, py, hit, menu.isOpen].join(' '));
     pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.PRESSED);
     try {
         await sleep(100);
