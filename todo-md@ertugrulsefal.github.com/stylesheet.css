@@ -47,11 +47,11 @@
     background-color: #303035;
 }
 
-.todo-light .todo-task-popover .todo-action-danger {
+.todo-light .todo-action-danger {
     color: #a62b36;
 }
 
-.todo-dark .todo-task-popover .todo-action-danger {
+.todo-dark .todo-action-danger {
     color: #ff9c9c;
 }
 
@@ -334,14 +334,14 @@
     border: 2px solid rgba(128, 128, 128, 0.6);
 }
 
-/* Delete is the destructive entry; its first click turns it into the confirmation, which is
- * why the armed state is bold. */
-.todo-action-danger {
-    color: #e01b24;
+.todo-light .todo-management-actions .todo-action-danger:hover {
+    background-color: #ffdedb;
+    color: #871b24;
 }
 
-.todo-action-danger.todo-action-confirm {
-    font-weight: bold;
+.todo-dark .todo-management-actions .todo-action-danger:hover {
+    background-color: #623139;
+    color: #ffdddd;
 }
 
 /* The in-menu colour picker row, inside the category action panel. */

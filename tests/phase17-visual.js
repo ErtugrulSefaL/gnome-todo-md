@@ -57,6 +57,7 @@ export async function run() {
     await capture(menu.actor, 'tag-form');
     ext._management.close();
     click(rail, 'Actions for Work');
+    control(ext._management.actor, 'Delete').add_style_pseudo_class('hover');
     await capture(menu.actor, 'category-form');
     ext._management.close();
     click(rail, 'View: Daily');
