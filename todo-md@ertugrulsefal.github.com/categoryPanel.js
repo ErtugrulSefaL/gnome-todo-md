@@ -46,7 +46,7 @@ export class CategoryPanel {
             isDirty: () => entry.get_text() !== (categoryName ?? '') || color !== initialColor,
             save: () => this._save(base, categoryName, entry.get_text().trim(), color, oldColor),
             remove: category && !category.implicit ? () => this._delete(base, categoryName) : null,
-            prompt: creating ? null : `Delete “${categoryName}” and its tasks?`,
+            prompt: creating ? null : `Delete “${categoryName}” and all its tasks and notes?`,
         });
     }
 

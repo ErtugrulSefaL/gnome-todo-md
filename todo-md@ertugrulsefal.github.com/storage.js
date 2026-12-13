@@ -331,14 +331,17 @@ export function readTodoAsync(path, callback, cancellable = null) {
         try {
             const [, bytes, loadedEtag] = source.load_contents_finish(result);
             etag = loadedEtag;
-            // Uint8Array.toString() is deprecated and mangles empty contents; use TextDecoder.
-            content = bytes ? new TextDecoder().decode(bytes) : '';
+            // A lossy decode would persist replacement characters on the next write.
+            content = bytes ? new TextDecoder('utf-8', {fatal: true}).decode(bytes) : '';
+            if (content.includes('\0')) {
+                throw new TypeError('Unexpected NUL in Markdown');
+            }
         } catch (err) {
-            const missing = err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND);
-            callback({tasks: [], other: [], raw: '', ok: false, missing});
+            const missing = err.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND) ?? false;
+            callback({raw: '', ok: false, missing});
             return;
         }
-        callback({...parseTodo(content), etag});
+        callback({raw: content, ok: true, etag});
     });
 }
 

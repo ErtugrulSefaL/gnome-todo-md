@@ -3,7 +3,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until} from './saved-views-shell.js';
+import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 function progress(menuView, count, level) {
     assert(menuView.progressCount.text.replace(/\s/g, '') === count &&
@@ -181,6 +181,21 @@ async function testNavigation() {
     assert(read().indexOf('## Work\n') < read().indexOf('## Outside\n') &&
         read().indexOf('## Outside\n') < read().indexOf('## Home\n'),
     'Dropping Outside before Home did not change the Markdown heading order');
+
+    await until(() => ext._dnd.categorySlotAt(dropX, dropY) === 1,
+        'Reordered category positions did not settle');
+    const competing = read() + '\nExternal note during drag\n';
+    ext._dnd.onCategoryDragBegin('Home', 2);
+    try {
+        ext._dnd.onCategoryDragMotion({x: dropX, y: dropY});
+        assert(ext._dragging.toIndex === 1, 'The competing drop was not a valid move');
+        write(competing);
+        assert(!ext._dnd.onCategoryDrop() && read() === competing,
+            'A category drop overwrote an external edit');
+    } finally {
+        ext._dnd.onDragEnd();
+    }
+    await settleFile(ext);
 
     const defaultWidth = root.get_width();
     ext._settings.set_int('menu-width', 650);

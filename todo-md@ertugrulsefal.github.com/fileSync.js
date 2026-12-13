@@ -62,10 +62,6 @@ export class TodoFile {
         this._onCommitted = null;
     }
 
-    commit(updated) {
-        return this._replace(updated, null) === 'saved';
-    }
-
     commitDraft(updated, snapshot, {notify = true, whileRefreshing = false} = {}) {
         if (snapshot.epoch !== this._epoch || snapshot.raw !== this._raw ||
             snapshot.ok !== this._readOk || snapshot.missing !== this._missing) {
@@ -140,7 +136,7 @@ export class TodoFile {
             this._readCancellable = null;
             this._missing = result.missing ?? false;
             this._etag = result.etag ?? null;
-            if (result.ok && result.raw === this._lastWritten) {
+            if (result.ok && this._readOk && result.raw === this._raw && result.raw === this._lastWritten) {
                 return;
             }
             this._raw = result.raw;

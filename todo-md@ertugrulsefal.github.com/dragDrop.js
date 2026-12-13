@@ -50,9 +50,11 @@ export class DragDrop {
     // The file's heading order IS the tab order, so a drop rewrites the document.
     // blocked/anchor come from the same predicates storage refuses on, decided once.
     onCategoryDragBegin(name, index) {
-        const content = this._ext._file.read().raw;
+        const snapshot = this._ext._file.read();
+        const content = snapshot.raw;
         this._ext._dragging = {
             kind: 'category',
+            snapshot,
             name,
             index,
             blocked: Storage.categoryMoveBlocker(content, name),
@@ -96,8 +98,7 @@ export class DragDrop {
         return true;
     }
 
-    // Called by the Shell through the strip's acceptDrop; the target slot was
-    // validated in dragMotion, so this only re-reads the file and writes.
+    // The destination slot refers to the heading order at drag start.
     onCategoryDrop() {
         const drag = this._ext._dragging;
         if (!drag || drag.kind !== 'category'
@@ -105,13 +106,9 @@ export class DragDrop {
             || this.categorySlotAt(this._ext._dragX, this._ext._dragY) === null) {
             return false;
         }
-        const parsed = this._ext._file.read();
-        const updated = Storage.moveCategoryTo(parsed.raw, drag.name, drag.toIndex);
-        if (!parsed.ok || updated === parsed.raw) {
-            return false;
-        }
-        this._ext._file.commit(updated);
-        return true;
+        const updated = Storage.moveCategoryTo(drag.snapshot.raw, drag.name, drag.toIndex);
+        return updated !== drag.snapshot.raw &&
+            this._ext._file.commitDraft(updated, drag.snapshot, {whileRefreshing: true}) === 'saved';
     }
 
     // Shows the insertion line above or below the row under the pointer; NO_DROP

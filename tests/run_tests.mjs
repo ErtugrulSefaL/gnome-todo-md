@@ -962,6 +962,11 @@ function testStaticChecks() {
         && /this\._indicator\.menu\.box/.test(schemeBody),
         'CSS cannot read the theme, so the scheme has to be read in JS');
 
+    record('static: the menu event handler is disconnected before indicator destruction',
+        /this\._captureSignal = this\._indicator\.menu\.actor\.connect\('captured-event'/.test(ui)
+        && /disable\(\) \{[\s\S]*?this\._indicator\.menu\.actor\.disconnect\(this\._captureSignal\);[\s\S]*?this\._indicator\.destroy\(\)/.test(ui),
+        'the captured-event handler must not outlive its menu');
+
     record('static: the colour-scheme handler is disconnected in disable()',
         /'notify::color-scheme'/.test(ui)
         && /St\.Settings\.get\(\)\.disconnect\(this\._colorSchemeSignal\)/.test(ui),
@@ -2380,15 +2385,17 @@ function testFileSyncRace(done) {
             round++;
             put(p2, C0);
             const b = new TodoFile(() => p2);
-            b.load(() => {});              // read in flight
-            b.commit(C1);                  // the write lands in the same tick
-            b.noteShown();                 // menuView calls this after a refresh
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
-                if (b.read().raw !== C1) {
-                    stale++;
-                }
-                nextRound();
-                return GLib.SOURCE_REMOVE;
+            b.load(snapshot => {
+                b.load(() => {});
+                const status = b.commitDraft(C1, snapshot, {whileRefreshing: true});
+                b.noteShown();
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+                    if (status !== 'saved' || b.read().raw !== C1) {
+                        stale++;
+                    }
+                    nextRound();
+                    return GLib.SOURCE_REMOVE;
+                });
             });
         };
         nextRound();
@@ -2481,6 +2488,20 @@ async function testFileSyncDraft() {
         });
         record('fileSync: rendering during a read does not re-emit identical content',
             !repeatedContent && todo.read().raw === draft, '');
+
+        const file = Gio.File.new_for_path(path);
+        for (const byte of [255, 0]) {
+            const bytes = new Uint8Array([45, 32, 91, 32, 93, 32, byte, 10]);
+            file.replace_contents(bytes, null, false, Gio.FileCreateFlags.NONE, null);
+            const invalid = await load();
+            record('fileSync: unsafe input blocks writes and preserves byte ' + byte,
+                !invalid.ok && !invalid.missing && todo.commitDraft(original, invalid) === 'failed' &&
+                file.load_contents(null)[1].join() === bytes.join(), '');
+            Storage.writeTodo(path, draft);
+            await load();
+            record('fileSync: repaired content recovers after byte ' + byte,
+                todo.read().ok && todo.read().raw === draft, '');
+        }
     } finally {
         GLib.unlink(path);
         GLib.rmdir(dir);
