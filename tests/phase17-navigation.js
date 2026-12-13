@@ -1,4 +1,6 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -53,6 +55,8 @@ async function testNavigation() {
     const ext = Main.extensionManager.lookup(UUID).stateObj;
     await settleFile(ext);
     await smoke();
+    Main.overview.hide();
+    await until(() => !Main.overview.visible, 'Overview stayed open');
     const menu = ext._indicator.menu;
     menu.open(false);
     await until(() => menu.isOpen && !!ext._sidebar?.scroller?.mapped, 'Wide navigation did not open');
@@ -219,6 +223,44 @@ async function testNavigation() {
         ext._dnd.onDragEnd();
     }
     await settleFile(ext);
+
+    menu.close(false);
+    const pointer = global.stage.context.get_backend().get_default_seat()
+        .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    await sleep(300);
+    menu.open(false);
+    await settleFile(ext);
+    const move = async (x, y) => {
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        await sleep(100);
+    };
+    await until(() => category('Home').mapped && category('Home').has_allocation() && inScrollView(category('Home'), sidebar.scroller),
+        'Home is not visible after the conflict');
+    const source = category('Home');
+    const [left, top] = source.get_transformed_position();
+    const x = left + source.get_width() / 2;
+    const y = top + source.get_height() / 2;
+    await move(x, y);
+    await move(x, y);
+    const [px, py] = global.get_pointer();
+    const hit = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py);
+    assert(hit && source.contains(hit), ['Pointer missed category', x, y, px, py, hit, hit?.get_parent(), menu.isOpen, source.mapped, source.reactive].join(' '));
+    pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.PRESSED);
+    try {
+        await sleep(100);
+        await move(x, y - 20);
+        await move(dropX, dropY);
+        await move(dropX, dropY);
+        assert(ext._dragging?.toIndex === 1, ['Pointer did not reach the category slot',
+            x, y, dropX, dropY, ext._dragging?.kind, ext._dragging?.toIndex, ext._dragX, ext._dragY,
+            ext._dnd.categorySlotAt(dropX, dropY)].join(' '));
+    } finally {
+        pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.RELEASED);
+    }
+    await until(() => !ext._dragging && read().indexOf('## Home\n') < read().indexOf('## Outside\n'),
+        'Pointer drag did not restore category order');
+    await settleFile(ext);
+    assert(read().includes('External note during drag'), 'Reordering lost the external note');
 
     const defaultWidth = root.get_width();
     ext._settings.set_int('menu-width', 650);
