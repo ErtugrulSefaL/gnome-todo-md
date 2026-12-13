@@ -219,9 +219,9 @@ rg "$marker\$|Phase 17 (navigation|management|editors):|is ACTIVE\$" "$profile/s
 if [[ "$mode" == visual ]]; then
     [[ -s "$profile/all.png" && -s "$profile/category.png" && -s "$profile/filters.png" ]]
     capture_dir=$(mktemp -d "/tmp/todo-md-phase17-visual.$width.$theme.XXXXXXXX")
-    cp "$profile"/{all,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png "$capture_dir/"
+    cp "$profile"/{all,home,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png "$capture_dir/"
     printf 'Captured isolated GNOME Shell, %s px, %s appearance:\n' "$width" "$theme"
-    printf '%s\n' "$capture_dir"/{all,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png
+    printf '%s\n' "$capture_dir"/{all,home,category,filters,task-actions,task-form,tag-form,category-form,filter-form}.png
 fi
 
 if [[ "$mode" == states ]]; then

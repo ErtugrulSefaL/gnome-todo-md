@@ -112,9 +112,7 @@ export class RowFactory {
         this.capWidth(label);
         label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
 
-        // PopupBaseMenuItem has no checkAccessibleState (that is on
-        // PopupSwitchMenuItem), so CHECKED is set here; the row is rebuilt on
-        // every refresh, so this cannot go stale.
+        // Only PopupSwitchMenuItem has checkAccessibleState.
         row.accessible_role = Atk.Role.CHECK_MENU_ITEM;
         row.label_actor = label;
         if (task.done) {
@@ -128,10 +126,14 @@ export class RowFactory {
             y_align: Clutter.ActorAlign.CENTER,
         });
         if (task.done) {
-            checkBox.set_child(new St.Icon({
+            const mark = new St.Icon({
                 icon_name: 'object-select-symbolic',
                 style_class: 'todo-check-icon',
-            }));
+            });
+            if (hexColor) {
+                mark.set_style(`color: ${Storage.checkMarkColor(hexColor)};`);
+            }
+            checkBox.set_child(mark);
         }
         if (task.done && hexColor) {
             checkBox.set_style(
@@ -140,8 +142,8 @@ export class RowFactory {
         firstLine.add_child(checkBox);
 
         if (task.done) {
-            // Actor opacity, not CSS: St.Label does not honour CSS opacity. 0.6 * 255.
-            label.opacity = 153;
+            // St.Label does not honour CSS opacity.
+            label.opacity = 190;
         }
 
         const overflow = new St.Button({
@@ -169,7 +171,7 @@ export class RowFactory {
                 y_expand: true,
                 style_class: 'todo-task-title-target',
             });
-            label.set_x_align(Clutter.ActorAlign.START);
+            label.set_x_expand(true);
             title.connect('clicked', () => this._onToggle(task, snapshot));
             this._enableReorder(row, title, index, categoryName, snapshot);
             firstLine.add_child(title);

@@ -173,10 +173,21 @@
 
 .todo-check-icon {
     icon-size: 12px;
-    color: #ffffff;
+    color: #000000;
 }
 
 /* Category section headers in the todo menu (non-clickable, bold). */
+.todo-category-header,
+.todo-sidebar-choice {
+    border-left: 3px solid transparent;
+}
+
+.todo-category-header:rtl,
+.todo-sidebar-choice:rtl {
+    border-left-width: 0;
+    border-right: 3px solid transparent;
+}
+
 .todo-category-header {
     font-weight: bold;
     padding: 4px 8px 2px 8px;

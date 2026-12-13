@@ -2106,8 +2106,13 @@ function testResolveTodoPath() {
 function testCategoryColors() {
     const map = {'İş': '#e01b24', 'Notes': '#3584e4', 'Eski': '#ffa348'};
 
-    record('categoryColorCss: colored category gets color: CSS',
-        Storage.categoryColorCss('İş', map) === 'color: #e01b24;', '');
+    record('categoryColorCss: an accent keeps the theme text color',
+        Storage.categoryColorCss('İş', map) === 'border-color: #e01b24;', '');
+    record('checkMarkColor: bright and dark fills use contrasting symbols',
+        Storage.checkMarkColor('#f6d32d') === '#000000' &&
+        Storage.checkMarkColor('#33d17a') === '#000000' &&
+        Storage.checkMarkColor('#111') === '#ffffff' &&
+        Storage.checkMarkColor('#234578') === '#ffffff', '');
 
     record('categoryColorCss: missing map or uncolored category gets empty CSS',
         Storage.categoryColorCss('Notes', {}) === ''

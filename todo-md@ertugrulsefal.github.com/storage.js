@@ -26,16 +26,25 @@ export function resolveTodoPath(configured) {
 
 // Category Color
 export function categoryColorCss(name, colors) {
-    const color = colors ? colors[name] : null;
-    if (typeof color !== 'string' || !/^#[0-9a-fA-F]{3,8}$/.test(color)) {
-        return '';
-    }
-    return `color: ${color};`;
+    const color = categoryColorHex(name, colors);
+    return color ? `border-color: ${color};` : '';
+}
+
+// Black and white have equal contrast at a relative luminance of about 0.179.
+export function checkMarkColor(hex) {
+    const rgb = hex.length <= 5
+        ? [...hex.slice(1)].map(channel => channel + channel)
+        : hex.slice(1).match(/../g);
+    const [r, g, b] = rgb.map(channel => {
+        const value = parseInt(channel, 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
 }
 
 export function categoryColorHex(name, colors) {
     const color = colors ? colors[name] : null;
-    return typeof color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(color)
+    return typeof color === 'string' && /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)
         ? color
         : null;
 }
@@ -111,7 +120,7 @@ export function removeCategoryColor(colors, name) {
 }
 
 export function setCategoryColor(colors, name, hex) {
-    if (name === '__proto__' || !/^#[0-9a-fA-F]{3,8}$/.test(hex)) {
+    if (name === '__proto__' || !/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(hex)) {
         return colors;
     }
     const next = {};

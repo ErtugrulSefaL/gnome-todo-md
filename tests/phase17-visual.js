@@ -36,9 +36,13 @@ export async function run() {
     menu.open(false);
     await until(() => menu.isOpen && ext._sidebar && menu.actor.get_width() > 0,
         'The candidate panel did not open');
+    ext._settings.set_value('category-colors', GLib.Variant.new('a{ss}',
+        {Work: '#33d17a', Home: '#f6d32d', Outside: '#234578'}));
     await capture(menu.actor, 'all');
     const rail = ext._sidebar.scroller;
     assert(rail.mapped && ext._menu._taskArea.mapped, 'The sidebar and task area must both be visible');
+    click(rail, 'Category: Home');
+    await capture(menu.actor, 'home');
     click(rail, 'Category: Work');
     await capture(menu.actor, 'category');
     const firstTask = actors(ext._contentSection.actor).find(actor => actor._todoIndex !== undefined);
