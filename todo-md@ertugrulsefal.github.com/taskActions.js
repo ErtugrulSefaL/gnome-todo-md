@@ -110,27 +110,38 @@ export class TaskActions {
             : origin}};
     }
 
-    toggleTask(index, snapshot) {
-        const updated = toggleScheduledTask(snapshot.raw, index);
-        if (updated !== snapshot.raw) {
-            this._ext._file.commitDraft(updated, snapshot);
+    toggleTask(task, snapshot) {
+        const updated = toggleScheduledTask(snapshot.raw, task.index);
+        if (updated === snapshot.raw) {
+            const start = Storage.getTaskStart(task.raw);
+            this._ext._menu.showNotice(Storage.isBeforeTaskStart(task.raw)
+                ? `This task starts on ${start.date}. Change the start date to complete it now.`
+                : 'Check the repeat rule and dates before completing this task.');
+            return;
         }
-        this._ext._menu.refreshTodoMenu();
+        this._apply(updated, snapshot, task.index);
     }
 
     toggleTaskStar(task, snapshot) {
-        const updated = Storage.toggleTaskStar(snapshot.raw, task.index, task.raw);
-        if (updated !== snapshot.raw && this._ext._file.commitDraft(updated, snapshot) === 'saved') {
-            this._ext._focusIndex = task.index;
-        }
-        this._ext._menu.refreshTodoMenu();
+        this._apply(Storage.toggleTaskStar(snapshot.raw, task.index, task.raw), snapshot, task.index);
     }
 
     deleteTask(index, snapshot) {
-        const updated = Storage.deleteTask(snapshot.raw, index);
-        if (updated !== snapshot.raw) {
-            this._ext._file.commitDraft(updated || '\n', snapshot);
+        this._apply(Storage.deleteTask(snapshot.raw, index) || '\n', snapshot, index, true);
+    }
+
+    _apply(updated, snapshot, index, removed = false) {
+        const status = this._ext._file.commitDraft(updated, snapshot, {whileRefreshing: true});
+        const menu = this._ext._menu;
+        if (status === 'saved') {
+            menu.showNotice('');
+            menu.refreshAfterAction(index, removed);
+        } else if (status === 'conflict') {
+            menu.showNotice('The file changed. Check the updated list and try again.');
+            this._ext._loadTodo();
+        } else {
+            menu.showNotice(status === 'pending' ? 'Still loading tasks. Try again.'
+                : 'Could not save changes. Check that you can write to the file.');
         }
-        this._ext._menu.refreshTodoMenu();
     }
 }

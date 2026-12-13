@@ -170,7 +170,7 @@ export class RowFactory {
                 style_class: 'todo-task-title-target',
             });
             label.set_x_align(Clutter.ActorAlign.START);
-            title.connect('clicked', () => this._onToggle(index, snapshot));
+            title.connect('clicked', () => this._onToggle(task, snapshot));
             this._enableReorder(row, title, index, categoryName, snapshot);
             firstLine.add_child(title);
         }
@@ -184,7 +184,7 @@ export class RowFactory {
         };
 
         row.connect('activate', () => {
-            this._onToggle(index, snapshot);
+            this._onToggle(task, snapshot);
         });
         return row;
     }

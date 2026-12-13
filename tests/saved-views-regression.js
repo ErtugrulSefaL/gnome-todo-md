@@ -128,6 +128,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     expected[8] = expected[8].replace(' @starred(1)', '');
     assert(read() === expected.join('\r\n'), 'Unstarring changed the wrong source line');
     checkRows(content, [2, 4, 5, 9], 'A task that lost its star stayed in the important view');
+    assert(taskRow(content, 4).has_key_focus(), 'Removing a star lost the next visible task');
     click(rail, 'View: Daily');
     checkRows(content, [4, 11, 2, 3, 8, 9], 'The unstarred task did not re-sort in Daily');
 
@@ -138,6 +139,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     expected.splice(4, 1);
     assert(read() === expected.join('\r\n'), 'Deletion changed other Markdown bytes or line endings');
     checkRows(content, dailyAfterChanges, 'Daily did not refresh after deletion');
+    assert(taskRow(content, dailyAfterChanges[0]).has_key_focus(), 'Deleting the first task lost focus');
     click(rail, 'View: önemli!!!');
     checkRows(content, importantAfterChanges, 'The deleted task stayed in the other view');
 
@@ -146,6 +148,8 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     expected[0] = '# Tasks updated externally';
     write(expected.join('\r\n'));
     staleStar.emit('clicked', 1);
+    assert(ext._menu._notice.visible && ext._menu._notice.text.includes('file changed'),
+        'An external edit caused a silent failure');
     assert(read() === expected.join('\r\n'), 'A stale displayed task overwrote an external Markdown write');
     await until(() => ext._file.read().raw === expected.join('\r\n') && !ext._file.pending,
         'The monitor did not pick up the external Markdown change');

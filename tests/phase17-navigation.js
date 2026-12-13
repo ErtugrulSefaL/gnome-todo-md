@@ -109,8 +109,16 @@ async function testNavigation() {
         const row = taskRow(content, title);
         assert(actors(row).some(actor => actor instanceof St.Widget && actor.has_style_class_name('todo-check')),
             `Missing checkbox for ${title}`);
-        row.activate(null);
+        row.grab_key_focus();
+        if (title === 'First progress task') {
+            ext._loadTodo();
+            row.activate(null);
+        } else {
+            await press(keyboard, Clutter.KEY_Return);
+        }
         await settleFile(ext);
+        assert(menu.isOpen && taskRow(content, title).has_key_focus(),
+            'Completion lost the focused task');
         progress(ext._menu, count, color);
         assert(sectionText(read(), 'Progress').includes(`- [x] ${title}\n`),
             `Completion wrote the wrong task for ${title}`);
@@ -228,6 +236,12 @@ async function testNavigation() {
         'Selecting a list did not focus it in the permanent sidebar');
     assert(control(root, 'Add task').mapped && control(root, 'Extension preferences').mapped,
         'The primary commands did not remain visible');
+    const future = taskRow(content, 'Sort paperwork');
+    const beforeStart = read();
+    future.grab_key_focus();
+    await press(keyboard, Clutter.KEY_space);
+    assert(read() === beforeStart && future.has_key_focus() && ext._menu._notice.mapped &&
+        ext._menu._notice.text.includes('2090-12-04'), 'Future task was changed or gave no feedback');
     console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 

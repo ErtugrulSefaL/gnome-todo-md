@@ -74,6 +74,9 @@ export class MenuView {
         this._body.add_child(sidebar.bar);
         this._body.add_child(this._taskArea);
         menu.box.add_child(this.header);
+        this._notice = new St.Label({style_class: 'todo-action-notice', visible: false});
+        this._notice.clutter_text.set_line_wrap(true);
+        menu.box.add_child(this._notice);
         menu.box.add_child(this._body);
     }
 
@@ -403,6 +406,7 @@ export class MenuView {
     }
 
     showManagement(actor) {
+        this.showNotice('');
         this._taskArea.add_child(actor);
         this.refreshTodoMenu();
     }
@@ -433,7 +437,29 @@ export class MenuView {
         }
     }
 
+    showNotice(text) {
+        this._notice.text = text;
+        this._notice.visible = !!text;
+    }
+
+    refreshAfterAction(index, removed) {
+        const taskRows = () => this._ext._contentSection.box.get_children()
+            .filter(row => row._todoIndex !== undefined);
+        const position = taskRows().findIndex(row => row._todoIndex === index);
+        this.refreshTodoMenu();
+        // Deletion shifts source line numbers. Filtered tasks can also disappear.
+        const rows = taskRows();
+        const same = !removed && rows.find(row => row._todoIndex === index);
+        const target = same || rows[Math.min(position, rows.length - 1)];
+        if (target) {
+            target.grab_key_focus();
+        } else {
+            this._ext._sidebar.focusSelection();
+        }
+    }
+
     switchTo(categoryName) {
+        this.showNotice('');
         this._ext._activeCategory = categoryName;
         this._ext._activeViewId = null;
         // Scroll position is not reset: the persistent wrapper keeps it.
@@ -442,6 +468,7 @@ export class MenuView {
     }
 
     switchToSavedView(id) {
+        this.showNotice('');
         this._ext._activeCategory = null;
         this._ext._activeViewId = id;
         this.refreshTodoMenu();

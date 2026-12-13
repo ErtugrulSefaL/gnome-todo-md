@@ -104,6 +104,7 @@ export default class TodoExtension extends Extension {
                         return GLib.SOURCE_REMOVE;
                     });
                 } else {
+                    this._menu.showNotice('');
                     this._tasks.pauseDraft();
                     this._management?.destroy();
                     this._menu.closeTaskActions();
@@ -114,7 +115,7 @@ export default class TodoExtension extends Extension {
         // The actions are injected so rowFactory.js keeps no extension state.
         this._rowFactory = new RowFactory({
             menuWidth: () => this._menu.width,
-            onToggle: (index, snapshot) => this._tasks.toggleTask(index, snapshot),
+            onToggle: (task, snapshot) => this._tasks.toggleTask(task, snapshot),
             onToggleStar: (task, snapshot) => this._tasks.toggleTaskStar(task, snapshot),
             onEdit: (task, snapshot) => this._tasks.startEditing(task, snapshot),
             onEditTag: (task, snapshot, key, fromMenu) =>

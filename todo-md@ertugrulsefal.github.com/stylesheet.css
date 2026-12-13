@@ -188,6 +188,13 @@
     padding: 3px 4px 7px;
 }
 
+.todo-action-notice {
+    padding: 6px 10px;
+    margin: 0 4px 6px;
+    border-radius: 7px;
+    background-color: rgba(225, 143, 15, 0.20);
+}
+
 .todo-menu-title {
     font-weight: bold;
 }
