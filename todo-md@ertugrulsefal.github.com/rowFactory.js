@@ -172,8 +172,7 @@ export class RowFactory {
                 style_class: 'todo-task-title-target',
             });
             label.set_x_expand(true);
-            title.connect('clicked', () => this._onToggle(task, snapshot));
-            this._enableReorder(row, title, index, categoryName, snapshot);
+            this._enableReorder(row, title, task, categoryName, snapshot);
             firstLine.add_child(title);
         }
         const star = this.makeStarButton(task, snapshot);
@@ -263,7 +262,9 @@ export class RowFactory {
         return {content, first: edit};
     }
 
-    _enableReorder(row, title, index, categoryName, snapshot) {
+    _enableReorder(row, title, task, categoryName, snapshot) {
+        const {index} = task;
+        const toggle = () => this._onToggle(task, snapshot);
         title._delegate = {
             getDragActor: () => new Clutter.Clone({source: row}),
             getDragActorSource: () => row,
@@ -271,6 +272,7 @@ export class RowFactory {
         const draggable = DND.makeDraggable(title, {manualMode: true});
         const startGesture = draggable.startGesture;
         if (startGesture) {
+            title.connect('clicked', toggle);
             const hold = new Clutter.LongPressGesture({required_button: 1});
             // The two gestures observe the same press. The hold starts the drag.
             hold.can_not_cancel(startGesture);
@@ -278,6 +280,12 @@ export class RowFactory {
             title.add_action(hold);
         } else {
             const hold = new Clutter.ClickAction();
+            // ClickAction consumes the release before St.Button can emit clicked.
+            hold.connect('clicked', action => {
+                if (action.get_button() <= 1) {
+                    toggle();
+                }
+            });
             let press = null;
             title.connect('captured-event', (_actor, event) => {
                 if (event.type() === Clutter.EventType.BUTTON_PRESS ||
