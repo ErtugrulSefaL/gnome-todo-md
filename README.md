@@ -5,10 +5,8 @@ checkbox** file (`~/todo.md` by default) and shows them in the panel menu. No
 database, no proprietary format, no cloud — the file stays readable in any
 editor, on any device.
 
-**[Download Todo MD 0.30.0](https://github.com/ErtugrulSefaL/gnome-todo-md/releases/tag/v0.30.0)**
-for GNOME Shell 50 on Wayland. See [Install](#install) for setup.
-The [0.28.0 source](https://github.com/ErtugrulSefaL/gnome-todo-md/tree/v0.28.0)
-covered GNOME Shell 46–51.
+**[Download Todo MD 0.30.1](https://github.com/ErtugrulSefaL/gnome-todo-md/releases/tag/v0.30.1)**
+for GNOME Shell 46–51 on Wayland. See [Install](#install) for setup.
 
 ## Your first task
 

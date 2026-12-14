@@ -543,8 +543,9 @@ function testStaticChecks() {
 
     // The static guard checks the declared list. The release journal records
     // the short Wayland check and applicable additional checks for each version.
-    record('static: metadata shell-version is exactly ["50"]',
-        /"shell-version"\s*:\s*\[\s*"50"\s*\]/.test(meta),
+    const verifiedShells = ['46', '47', '48', '49', '50', '51'];
+    record('static: metadata shell-version matches the verified GNOME 46–51 matrix',
+        JSON.stringify(JSON.parse(meta)['shell-version']) === JSON.stringify(verifiedShells),
         'keep the declared shell-version list aligned with the release test matrix');
     noMatch('static: no opacity in CSS (actor label.opacity is used instead)',
         css, /opacity\s*:/, 'CSS opacity is unreliable on St.Label; use actor opacity');

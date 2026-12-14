@@ -4,6 +4,17 @@ All notable changes to the Todo extension are documented in this file.
 The project uses Semantic Versioning (0.y.z until 1.0.0). A version is assigned
 when a work unit is completed and approved.
 
+## 0.30.1 - 2026-12-14
+
+### Fixed
+
+- Use one package on GNOME Shell 46–51. A short press on a task title
+  toggles it on older Shells, and holding it still starts a drag.
+- Keep keyboard focus inside the task actions menu when the pointer crosses
+  a task row. Escape closes the active calendar, editor or actions menu
+  before it closes the panel on GNOME 51.
+- Wrap the first-run instructions and status messages at narrow panel widths.
+
 ## 0.30.0 - 2026-12-14
 
 ### Added
