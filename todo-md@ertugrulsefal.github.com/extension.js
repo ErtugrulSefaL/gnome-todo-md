@@ -70,17 +70,32 @@ export default class TodoExtension extends Extension {
         });
         this._indicator.add_child(icon);
 
-        // The panel manager connects its Escape handler when the indicator is registered.
-        this._captureSignal = this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
-            if (this._menu.handlePanelEvent(event)) {
-                return Clutter.EVENT_STOP;
-            }
-            if (!this._management?.actor || event.type() !== Clutter.EventType.KEY_PRESS
-                || event.get_key_symbol() !== Clutter.KEY_Escape) {
+        const escape = () => {
+            if (this._menu.taskActionsOpen) {
+                this._menu.closeTaskActions(true);
+            } else if (this._management?.actor) {
+                this._management.escape();
+            } else {
                 return Clutter.EVENT_PROPAGATE;
             }
-            this._management.escape();
             return Clutter.EVENT_STOP;
+        };
+        // Shell's capture controller handles Escape before captured-event.
+        // Install ours on the menu before the panel manager attaches its own.
+        if (Clutter.KeyController) {
+            const keys = new Clutter.KeyController();
+            keys.connect('key-press', () => {
+                const [, symbol] = keys.get_key();
+                return symbol === Clutter.KEY_Escape ? escape() : Clutter.EVENT_PROPAGATE;
+            });
+            this._indicator.menu.actor.add_action_full('todo-md-escape', Clutter.EventPhase.CAPTURE, keys);
+        }
+        this._captureSignal = this._indicator.menu.actor.connect('captured-event', (_actor, event) => {
+            if (!Clutter.KeyController && event.type() === Clutter.EventType.KEY_PRESS &&
+                event.get_key_symbol() === Clutter.KEY_Escape) {
+                return escape();
+            }
+            return this._menu.handlePanelEvent(event) ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
         });
 
         // Refresh on open; the idle lets the open transition finish first —

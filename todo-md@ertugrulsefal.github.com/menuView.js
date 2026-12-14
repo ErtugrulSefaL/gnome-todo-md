@@ -383,10 +383,6 @@ export class MenuView {
             return false;
         }
         const type = event.type();
-        if (type === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
-            this.closeTaskActions(true);
-            return true;
-        }
         if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN ||
             type === Clutter.EventType.SCROLL) {
             const source = event.get_source();
