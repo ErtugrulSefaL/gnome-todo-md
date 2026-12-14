@@ -89,7 +89,8 @@ export class RowFactory {
 
     makeTaskRow(task, categoryName, colors, snapshot, inSavedView = false) {
         const index = task.index;
-        const row = new PopupMenu.PopupBaseMenuItem();
+        // Shell binds hover to keyboard focus by default, even under an open task menu.
+        const row = new PopupMenu.PopupBaseMenuItem({hover: false});
         // The Shell hands back actors during a drag, so the row carries its identity.
         row._todoIndex = index;
         row._todoCategory = categoryName;
