@@ -149,6 +149,7 @@ export class MenuView {
         const column = formColumn('todo-status-content');
         const addLabel = (text, styleClass) => {
             const label = new St.Label({text, style_class: styleClass});
+            label.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
             label.clutter_text.set_line_wrap(true);
             column.add_child(label);
         };
