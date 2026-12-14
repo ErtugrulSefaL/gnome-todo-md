@@ -5,7 +5,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, automation, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 const newCategory = 'Faz 17 sample';
 const newFilter = 'Faz 17 daily';
@@ -124,7 +124,7 @@ function exactFilter(ext, id) {
     return filterSettings(ext).find(candidate => candidate[0] === id);
 }
 
-export async function run() {
+async function testManagement() {
     await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator,
         'The installed candidate did not enable');
     const ext = Main.extensionManager.lookup(UUID).stateObj;
@@ -132,7 +132,7 @@ export async function run() {
         'The installed candidate did not read the isolated fixture');
     const initialFile = read();
     await smoke();
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const menu = ext._indicator.menu;
     menu.open(false);
@@ -328,3 +328,5 @@ export async function run() {
     console.log('Phase 17 management: filter edits, concurrent settings, permanent sidebar focus and deletion passed');
     console.log('PHASE17_MANAGEMENT_OK');
 }
+
+export const {init, run} = automation(testManagement);

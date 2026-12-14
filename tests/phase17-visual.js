@@ -5,7 +5,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {UUID, actors, assert, click, control, read, smoke, until} from './saved-views-shell.js';
+import {UUID, actors, assert, automation, click, control, read, smoke, until} from './saved-views-shell.js';
 
 async function capture(actor, basename) {
     await sleep(160);
@@ -25,7 +25,7 @@ async function capture(actor, basename) {
     }
 }
 
-export async function run() {
+async function testVisual() {
     await until(() => Main.extensionManager.lookup(UUID)?.stateObj?._indicator,
         'The installed candidate did not enable');
     const ext = Main.extensionManager.lookup(UUID).stateObj;
@@ -66,3 +66,5 @@ export async function run() {
     await capture(menu.actor, 'filter-form');
     console.log('PHASE17_VISUAL_CAPTURED');
 }
+
+export const {init, run} = automation(testVisual);

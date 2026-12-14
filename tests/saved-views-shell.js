@@ -8,6 +8,27 @@ import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 export const UUID = 'todo-md@ertugrulsefal.github.com';
 const todoPath = GLib.build_filenamev([GLib.get_home_dir(), 'todo.md']);
 
+// Shell can finish startup while importing the automation module. In that
+// case it calls init but misses the startup-complete signal that triggers run.
+export function automation(test) {
+    let pending;
+    return {
+        init() {
+            pending = test().catch(error => {
+                logError(error, 'Todo MD failed ' + test.name);
+            }).finally(() => global.context.terminate());
+        },
+        run() {
+            return pending ?? test();
+        },
+    };
+}
+
+export function defaultSeat() {
+    const backend = global.stage.context?.get_backend() ?? Clutter.get_default_backend();
+    return backend.get_default_seat();
+}
+
 export function assert(condition, message) {
     if (!condition) {
         throw new Error(message);

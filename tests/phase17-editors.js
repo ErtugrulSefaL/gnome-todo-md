@@ -6,7 +6,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, automation, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 const identity = ' @notifyid(0a000000-0000-4000-8000-000000000001)';
 const date = ' @due(2090-12-05 at 17:30)';
@@ -102,7 +102,7 @@ async function testTaskActions(ext, keyboard) {
     await settle(ext, fixture);
     click(ext._sidebar.list, 'Category: Work');
     const menu = ext._indicator.menu;
-    const seat = global.stage.context.get_backend().get_default_seat();
+    const seat = defaultSeat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     const title = index => {
         const row = taskRow(ext, index);
@@ -192,6 +192,8 @@ async function testTaskActions(ext, keyboard) {
     const rowHeight = taskRow(ext, 2).get_height();
     await shortClick(overflow());
     await assertMenuBelow(overflow());
+    await point(control(menu.box, 'Extension preferences'));
+    await point(title(2));
     assert(control(menu.box, 'Edit Task')?.has_key_focus() &&
         control(menu.box, 'Delete Task')?.mapped &&
         !control(menu.box, 'Reorder task') && !ext._dragging && read() === fixture,
@@ -228,20 +230,9 @@ async function testTaskActions(ext, keyboard) {
     await assertMenuBelow(lastOverflow);
     await press(keyboard, Clutter.KEY_Escape);
     assert(lastOverflow.has_key_focus() && menu.isOpen, 'The last task lost focus after closing its menu');
+    await press(keyboard, Clutter.KEY_Escape);
+    await until(() => !menu.isOpen, 'Escape outside the editor did not close the panel');
     console.log('Phase 17 editors: pointer click and hold, pointer and keyboard reorder, action menu and additions passed');
-}
-
-let testRun;
-
-// Start from init even if the Shell completes startup while importing this module.
-export function init() {
-    testRun = testEditors().catch(error => {
-        logError(error, 'Todo MD editor test failed');
-    }).finally(() => global.context.terminate());
-}
-
-export async function run() {
-    await testRun;
 }
 
 async function testEditors() {
@@ -253,7 +244,7 @@ async function testEditors() {
     write(initial);
     await settle(ext, initial);
 
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const {menu} = ext._indicator;
     menu.open(false);
@@ -385,3 +376,5 @@ function today() {
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
         .map((value, index) => String(value).padStart(index === 0 ? 4 : 2, '0')).join('-');
 }
+
+export const {init, run} = automation(testEditors);

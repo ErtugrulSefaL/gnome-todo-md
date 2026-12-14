@@ -6,6 +6,8 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
+import {defaultSeat} from './saved-views-shell.js';
+
 const UUID = 'todo-md@ertugrulsefal.github.com';
 const PATH = GLib.build_filenamev([GLib.get_home_dir(), 'todo.md']);
 let testRun;
@@ -120,7 +122,7 @@ async function testTags() {
         /multiple.+due/i.test(labels(row(ext, 4))), 'Invalid or duplicate dates had no warning');
     check('start, timed due, all-day due and date warnings after an external write');
 
-    const seat = global.stage.context.get_backend().get_default_seat();
+    const seat = defaultSeat();
     const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     row(ext, 2).grab_key_focus();
     await press(keyboard, Clutter.KEY_Return);
@@ -287,6 +289,11 @@ async function testNotifications(ext, manager) {
     check('title-only Markdown edit preserves the delivery identity');
 
     for (let index = 0; index < 2; index++) {
+        if (index === 0) {
+            ext._indicator.menu.open(false);
+            button(ext._indicator.menu.box, 'Add task').emit('clicked', 1);
+            await until(() => ext._management.actor?.mapped, 'No open editor for the disable test');
+        }
         const oldFile = ext._file;
         const oldScheduler = ext._notifications;
         ext._loadTodo();
@@ -294,6 +301,7 @@ async function testNotifications(ext, manager) {
         assert(pending && oldFile.pending, 'No pending read was staged for shutdown');
         assert(manager.disableExtension(UUID), 'The isolated extension failed to disable');
         await until(() => !ext._indicator, 'The isolated extension failed to tear down');
+        assert(!ext._management?.actor, 'Disable left a task editor open');
         assert(!ext._captureSignal && !ext._openSignal, 'Disable retained a panel signal');
         assert(pending.is_cancelled() && !oldFile.pending && !oldFile._monitor,
             'Disable left a read or file monitor active');

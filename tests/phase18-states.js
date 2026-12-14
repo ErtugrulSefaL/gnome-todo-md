@@ -6,9 +6,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
-
-let testRun;
+import {UUID, actors, assert, automation, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 async function capture(actor, name) {
     await sleep(120);
@@ -33,7 +31,7 @@ async function testStates() {
     const content = ext._contentSection.actor;
     const sidebar = ext._sidebar.list;
     const settings = ext._settings;
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const home = GLib.get_home_dir();
     const defaultPath = GLib.build_filenamev([home, 'todo.md']);
@@ -50,6 +48,11 @@ async function testStates() {
         await press(keyboard, Clutter.KEY_Return);
     };
 
+    const openEditor = async button => {
+        await keyActivate(button);
+        await until(() => ext._management.actor?.mapped, 'Keyboard activation did not open the editor');
+    };
+
     await smoke();
     assert(!exists(defaultPath), 'The state test requires a fresh fixture');
     menu.open(false);
@@ -57,20 +60,20 @@ async function testStates() {
     assert(ext._menu.width === 500 && menu.box.has_style_class_name(`todo-${GLib.getenv('TODO_MD_TEST_THEME')}`),
         'The configured width or appearance is incorrect');
     await capture(menu.actor, 'missing');
-    await keyActivate(action('Add task'));
+    await openEditor(action('Add task'));
     assert(entryHasFocus(control(ext._management.actor, 'Task title')) &&
         control(ext._management.actor, 'Add to category: General')?.mapped,
     'First task did not open with General selected');
     await press(keyboard, Clutter.KEY_Escape);
     assert(!exists(defaultPath) && action('Add task').has_key_focus(),
         'Cancelling the first task created a file or lost focus');
-    await keyActivate(action('Create your first category'));
+    await openEditor(action('Create your first category'));
     await until(() => entryHasFocus(control(ext._management.actor, 'Category name')), 'Category focus was lost');
     await press(keyboard, Clutter.KEY_Escape);
     assert(!exists(defaultPath) && !ext._management.actor, 'Cancelling created the file');
     assert(action('Create your first category').has_key_focus(), 'Cancel did not return to the missing-file action');
 
-    await keyActivate(action('Create your first category'));
+    await openEditor(action('Create your first category'));
     const name = control(ext._management.actor, 'Category name');
     name.set_text('Local category');
     const external = '# External\r\n## Remote category\r\n- [ ] Remote task\r\n';
@@ -88,7 +91,7 @@ async function testStates() {
     const createdPath = GLib.build_filenamev([home, 'created.md']);
     settings.set_string('todo-file-path', createdPath);
     await expect('Add your first task');
-    await keyActivate(action('Create your first category'));
+    await openEditor(action('Create your first category'));
     control(ext._management.actor, 'Category name').set_text('Inbox');
     assert(!exists(createdPath), 'Typing a category created the file');
     click(ext._management.actor, 'Create');
@@ -114,6 +117,7 @@ async function testStates() {
     control(ext._management.actor, 'Task title').set_text('My first task');
     assert(!exists(firstPath), 'Typing created a file');
     await press(keyboard, Clutter.KEY_Return);
+    await until(() => !ext._management.actor, 'Enter did not close the first task editor');
     await waitFile();
     assert(read(firstPath) === '# TODO\n## General\n- [ ] My first task\n',
         'Ctrl+N and Enter did not create the first task exactly once');
@@ -125,17 +129,17 @@ async function testStates() {
         'First load offered category creation before reading');
     await expect('Add your first task');
     await capture(menu.actor, 'empty-file');
-    await keyActivate(action('Create your first category'));
+    await openEditor(action('Create your first category'));
     control(ext._management.actor, 'Category name').set_text('Work');
     click(ext._management.actor, 'Create');
     await expect('No tasks yet');
     assert(read(emptyPath) === '# Tasks\n## Work\n', 'Creating a category changed unexpected bytes');
     await capture(menu.actor, 'empty-category');
-    await keyActivate(action('Add task'));
+    await openEditor(action('Add task'));
     assert(entryHasFocus(control(ext._management.actor, 'Task title')), 'Add task did not focus the title');
     await press(keyboard, Clutter.KEY_Escape);
     assert(action('Add task').has_key_focus(), 'Cancel did not return to the empty-category action');
-    await keyActivate(action('Add task'));
+    await openEditor(action('Add task'));
     const title = control(ext._management.actor, 'Task title');
     title.set_text('Pending title');
     click(sidebar, 'View: Daily');
@@ -180,26 +184,18 @@ async function testStates() {
     assert(control(sidebar, 'All tasks').has_key_focus(), 'Recovery lost navigation focus');
     assert(control(menu.box, 'Resume draft')?.reactive, 'Resume draft is unavailable');
     await quickAdd();
+    await until(() => ext._management.actor?.mapped, 'Ctrl+N did not reopen the draft');
     assert(control(ext._management.actor, 'Task title').get_text() === 'Pending title' &&
         !read(blockedPath).includes('Pending title'), 'Read error or retry lost or wrote the draft');
 
     menu.close(false);
     menu.open(false);
     await waitFile();
-    await keyActivate(control(menu.box, 'Resume draft'));
+    await openEditor(control(menu.box, 'Resume draft'));
     assert(control(ext._management.actor, 'Task title').get_text() === 'Pending title' &&
         !read(blockedPath).includes('Pending title'), 'The keyboard resume button lost or wrote the draft');
 
     console.log('PHASE18_STATES_OK');
 }
 
-export function init() {
-    testRun = testStates().then(() => global.context.terminate()).catch(error => {
-        logError(error, 'Todo MD state test failed');
-        global.context.terminate();
-    });
-}
-
-export async function run() {
-    await testRun;
-}
+export const {init, run} = automation(testStates);

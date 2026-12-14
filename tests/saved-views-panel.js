@@ -4,7 +4,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 let testRun;
 
@@ -33,7 +33,7 @@ async function testPanel() {
         assert(editor()?.mapped && menu.isOpen && menu.box.contains(editor()),
             'Filter editing did not stay inside the open popup');
     };
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     assert(names() === 'All tasks|Category: Work|Category: Home|Category: Outside' &&
         settings().length === 0, 'The fresh profile showed a preset or changed category order');

@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 const lines = [
     '# Tasks',
@@ -92,7 +92,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
     assert(read() === expected.join('\r\n'), 'Creating, sorting or switching views changed Markdown bytes');
     console.log('Saved views test: both examples match their filters and sorting');
 
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     click(rail, 'View: Daily');
     await readyForTaskAction();
@@ -103,6 +103,7 @@ async function exerciseViews(ext, menu, content, rail, expected) {
         'Editing the sorted duplicate opened another task');
     edit.set_text(edit.get_text().replace('Duplicate', 'Home edited'));
     await press(keyboard, Clutter.KEY_Return);
+    await until(() => !ext._management.actor, 'The keyboard edit did not finish');
     expected[8] = expected[8].replace('Duplicate', 'Home edited');
     assert(read() === expected.join('\r\n'), 'Editing a sorted duplicate changed wrong Markdown bytes');
     click(rail, 'View: önemli!!!');

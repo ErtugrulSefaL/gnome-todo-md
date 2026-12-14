@@ -6,7 +6,7 @@ import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {UUID, actors, assert, click, control, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
+import {UUID, actors, assert, automation, click, control, defaultSeat, entryHasFocus, press, read, smoke, until, write} from './saved-views-shell.js';
 
 function progress(menuView, count, level) {
     assert(menuView.progressCount.text.replace(/\s/g, '') === count &&
@@ -64,7 +64,7 @@ async function testNavigation() {
     const sidebar = ext._sidebar;
     const root = menu.box;
     const content = ext._contentSection.actor;
-    const keyboard = global.stage.context.get_backend().get_default_seat()
+    const keyboard = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const select = name => click(sidebar.scroller, name);
     const category = name => control(sidebar.scroller, `Category: ${name}`);
@@ -226,7 +226,7 @@ async function testNavigation() {
     await settleFile(ext);
 
     menu.close(false);
-    const pointer = global.stage.context.get_backend().get_default_seat()
+    const pointer = defaultSeat()
         .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     await sleep(300);
     menu.open(false);
@@ -289,7 +289,9 @@ async function testNavigation() {
     console.log('Phase 17 navigation: keyboard scrolling, ordering and minimum width passed');
 }
 
-export async function run() {
+async function runNavigation() {
     await testNavigation();
     console.log('PHASE17_NAVIGATION_OK');
 }
+
+export const {init, run} = automation(runNavigation);
