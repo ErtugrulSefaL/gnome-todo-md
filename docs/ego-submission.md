@@ -171,8 +171,16 @@ the list would hand GNOME 51 users the older 0.21.0 upload, so it stays. EGO's
 own build knows GNOME 51 (it does not show `EGO-M-004`), so the exit criterion is
 "**the review page's panel shows 0 findings**", never "the local tool shows 0
 findings". `tools/ego-gate.sh` runs the same analyzer on the built zip and fails
-on any finding outside the allowlist (`EGO-M-004` only); CI runs it after the
-unit tests.
+on any unreviewed finding. CI runs it after the unit tests.
+
+For the 0.30.1 package, Shexli 0.2.1 also flags `EGO-C49-002` on the
+`Clutter.ClickAction` fallback. The analyzer matches the constructor without
+checking whether it runs on Shell 49. The packaged Wayland tests exercised
+short clicks and long presses on 46–51. Shell 49–51 use the draggable's
+`startGesture` and `Clutter.LongPressGesture`. Only Shell 46–48 reach the
+fallback. The gate checks the file, line and guarded branch in the ZIP.
+Another call or a changed guard requires review. The metadata exception
+is limited to the tested 46–51 list.
 
 ---
 

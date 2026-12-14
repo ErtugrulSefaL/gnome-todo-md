@@ -23,12 +23,6 @@ read_meta() {
 UUID=$(read_meta uuid)
 VERSION=$(read_meta version-name)
 
-# Allowlist: EGO-M-004 is a false positive in shexli 0.2.1 — its metadata table
-# stops at GNOME 50, so "51" reads as an implausible future release. The user
-# accepted the justified allowlist (docs/roadmap.md, 2026-11-13). Keep this
-# list empty unless a finding is proven to be a tool bug, not a code defect.
-ALLOWLIST="EGO-M-004"
-
 if [ "${1:-}" = "--install" ]; then
     venv=$(mktemp -d)
     trap 'rm -rf "$venv"' EXIT
@@ -49,18 +43,4 @@ ZIP="dist/$UUID-$VERSION.zip"
 [ -f "$ZIP" ] || { echo "ERROR: missing $ZIP" >&2; exit 1; }
 
 # A crash or an incomplete report must never count as a clean scan.
-"$SX" --format json "$ZIP" | python3 -c '
-import json, sys
-report = json.load(sys.stdin)
-summary = report["summary"]
-findings = report["findings"]
-if summary["finding_count"] != len(findings) or summary["status"] != ("issues_found" if findings else "clean"):
-    sys.exit("ERROR: inconsistent Shexli report")
-print("Shexli:", summary["status"], len(findings), "findings")
-for finding in findings:
-    print(finding["rule_id"], finding["message"])
-    for evidence in finding["evidence"]:
-        print(" ", evidence["path"], evidence["line"])
-if any(item["rule_id"] != sys.argv[1] for item in findings):
-    sys.exit("ERROR: unexpected Shexli findings")
-' "$ALLOWLIST"
+"$SX" --format json "$ZIP" | python3 tools/check-shexli.py "$ZIP"
