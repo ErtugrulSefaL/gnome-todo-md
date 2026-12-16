@@ -8,6 +8,11 @@ editor, on any device.
 **[Download Todo MD 0.30.1](https://github.com/ErtugrulSefaL/gnome-todo-md/releases/tag/v0.30.1)**
 for GNOME Shell 46–51 on Wayland. See [Install](#install) for setup.
 
+<p align="center">
+  <a href="docs/screenshots/todo-md-0.30.1-light.png"><img src="docs/screenshots/todo-md-0.30.1-light.png" width="48%" alt="Todo MD in light mode with seven tasks across Work, Home and Personal, two completed"></a>
+  <a href="docs/screenshots/todo-md-0.30.1-dark.png"><img src="docs/screenshots/todo-md-0.30.1-dark.png" width="48%" alt="Todo MD in dark mode with the same tasks, including a reminder to send a project brief and a daily evening walk"></a>
+</p>
+
 ## Your first task
 
 Open the check mark in the top bar, choose **Add task**, type a title and
@@ -22,13 +27,6 @@ file is missing. To use an existing UTF-8 Markdown file, choose it in
 | Tab on a task | Reach its dates, reminders, star and actions |
 | Alt+↑ or Alt+↓ | Move the focused task within its category |
 | Esc | Leave the current menu or editor |
-
-<details>
-<summary>Earlier panel layout (0.23.0)</summary>
-
-![Earlier Todo MD menu](docs/screenshots/todo-md-0.23.0.png)
-
-</details>
 
 ## Why Todo MD?
 
